@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">BioSense IoT</string>
+    <string name="no_finger">Posez le doigt sur le capteur\nou activez le bracelet…</string>
+    <string name="disclaimer">⚠ Usage éducatif uniquement – ne remplace pas un avis médical</string>
+    <string name="ble_scanning">Recherche du bracelet BioSense…</string>
+    <string name="ble_connected">Bracelet connecté</string>
+    <string name="ble_disconnected">Bracelet déconnecté</string>
+</resources>

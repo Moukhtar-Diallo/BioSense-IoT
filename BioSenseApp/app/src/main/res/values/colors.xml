@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Fond général -->
+    <color name="background">#121212</color>
+    <!-- Surface (cartes) -->
+    <color name="surface">#1E1E2E</color>
+    <!-- Textes sur fond sombre -->
+    <color name="on_background">#ECEFF4</color>
+    <color name="on_surface">#CDD6F4</color>
+    <!-- Labels secondaires -->
+    <color name="label">#888888</color>
+    <!-- Séparateurs -->
+    <color name="divider">#2A2A3C</color>
+
+    <!-- Couleurs d'accent par métrique -->
+    <color name="accent_hr">#F38BA8</color>     <!-- rose/rouge pour FC -->
+    <color name="accent_spo2">#89B4FA</color>   <!-- bleu pour SpO2 -->
+    <color name="accent_temp">#FAB387</color>   <!-- orange pour temp -->
+
+    <!-- Ligne graphique -->
+    <color name="chart_line">#A6E3A1</color>    <!-- vert clair -->
+
+    <!-- Niveaux de risque -->
+    <color name="risk_normal">#40A02B</color>
+    <color name="risk_watch">#FE640B</color>
+    <color name="risk_alert">#D20F39</color>
+
+    <!-- Material compat -->
+    <color name="purple_200">#FFBB86FC</color>
+    <color name="purple_500">#FF6200EE</color>
+    <color name="purple_700">#FF3700B3</color>
+    <color name="teal_200">#FF03DAC5</color>
+    <color name="teal_700">#FF018786</color>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+</resources>

@@ -1,0 +1,28 @@
+# PlatformIO
+biosense_firmware/.pio/
+biosense_firmware/.vscode/
+
+# Android build
+BioSenseApp/.gradle/
+BioSenseApp/build/
+BioSenseApp/app/build/
+BioSenseApp/local.properties
+BioSenseApp/.idea/
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# Python
+ai_model/__pycache__/
+ai_model/*.pyc
+ai_model/mimic-iv-demo/
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Secrets
+*.env
+secrets.properties

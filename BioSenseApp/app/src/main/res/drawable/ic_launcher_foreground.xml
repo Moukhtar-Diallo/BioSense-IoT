@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Croix médicale (symbole santé) -->
+    <path
+        android:fillColor="#F38BA8"
+        android:pathData="M44,20 h20 v24 h24 v20 h-24 v24 h-20 v-24 h-24 v-20 h24 z"/>
+</vector>
