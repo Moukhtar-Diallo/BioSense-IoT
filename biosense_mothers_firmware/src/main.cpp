@@ -38,6 +38,7 @@ struct SharedState {
   String risk = "green";
   int batteryPct = 0;
   bool fingerPresent = false;
+  bool signalReliable = false;
   uint32_t fingerAbsentSinceMs = 0;
 };
 SharedState g_state;
@@ -75,6 +76,18 @@ void updateOled(const SharedState& s) {
     display.setCursor(0, 20);
     display.println("Posez le");
     display.println("doigt");
+    display.display();
+    return;
+  }
+
+  if (!s.signalReliable) {
+    display.setTextSize(2);
+    display.setCursor(0, 15);
+    display.println("Signal");
+    display.println("instable");
+    display.setTextSize(1);
+    display.setCursor(0, 50);
+    display.println("Ne pas bouger");
     display.display();
     return;
   }
@@ -142,16 +155,27 @@ void processingTask(void* pvParameters) {
     local.batteryPct = readBatteryPercent();
 
     if (fingerPresent) {
+      local.signalReliable = hrProcessor.isSignalReliable();
       local.bpm = hrProcessor.computeBpm();
       local.spo2 = hrProcessor.computeSpo2();
       local.tempC = mlx.readObjectTempC();
       local.fr = hrProcessor.computeRespiratoryRate();
       local.hrv = hrProcessor.computeHrv();
 
-      MeowsResult meows = MeowsCalculator::compute(local.bpm, local.spo2,
-                                                     local.tempC, local.fr);
-      local.meowsScore = meows.score;
-      local.risk = meowsRiskToString(meows.risk);
+      // Un score MEOWS calculé sur un signal non fiable (mouvement, contact
+      // partiel) serait trompeur : tant que le SQI est mauvais, on ne publie
+      // pas de risque au-delà de "green" pour éviter une fausse alerte, mais
+      // les valeurs brutes restent visibles avec le flag signalReliable=false
+      // pour que l'app puisse les griser plutôt que les masquer.
+      if (local.signalReliable) {
+        MeowsResult meows = MeowsCalculator::compute(local.bpm, local.spo2,
+                                                       local.tempC, local.fr);
+        local.meowsScore = meows.score;
+        local.risk = meowsRiskToString(meows.risk);
+      } else {
+        local.meowsScore = 0;
+        local.risk = "green";
+      }
     } else {
       local.bpm = 0;
       local.spo2 = 0;
@@ -160,6 +184,7 @@ void processingTask(void* pvParameters) {
       local.hrv = 0;
       local.meowsScore = 0;
       local.risk = "green";
+      local.signalReliable = false;
     }
 
     if (xSemaphoreTake(stateMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
@@ -171,6 +196,7 @@ void processingTask(void* pvParameters) {
       g_state.meowsScore = local.meowsScore;
       g_state.risk = local.risk;
       g_state.batteryPct = local.batteryPct;
+      g_state.signalReliable = local.signalReliable;
       xSemaphoreGive(stateMutex);
     }
 
@@ -179,7 +205,8 @@ void processingTask(void* pvParameters) {
     if (bleManager.isConnected()) {
       bleManager.publish(local.bpm, local.spo2, local.tempC, local.fr,
                           local.hrv, local.meowsScore, local.risk,
-                          local.batteryPct, local.fingerPresent);
+                          local.batteryPct, local.fingerPresent,
+                          local.signalReliable);
     }
 
     if (local.risk == "red") {

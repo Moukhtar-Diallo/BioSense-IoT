@@ -14,6 +14,8 @@ class PatientRepository(context: Context) {
 
     suspend fun getPatient(patientId: Int): Patient? = patientDao.getById(patientId)
 
+    suspend fun getPatientByName(name: String): Patient? = patientDao.getByName(name)
+
     fun observeLatestMeasurement(patientId: Int): Flow<Measurement?> =
         measurementDao.observeLatestForPatient(patientId)
 

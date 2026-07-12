@@ -86,30 +86,47 @@ public:
   }
 
   // SpO2 = 110 - 25*R, avec R = (AC_rouge/DC_rouge) / (AC_IR/DC_IR)
+  // + SPO2_CALIBRATION_OFFSET (0 par défaut : formule non calibrée, cf.
+  // config_mothers.h et le disclaimer affiché côté app).
   int computeSpo2() const {
-    float redDc = 0, irDc = 0;
-    float redMin = 1e9, redMax = -1e9, irMin = 1e9, irMax = -1e9;
-    for (int i = 0; i < BUFFER_SIZE; i++) {
-      float r = (float)_redBuffer[i];
-      float ir = (float)_irBuffer[i];
-      redDc += r;
-      irDc += ir;
-      if (r < redMin) redMin = r;
-      if (r > redMax) redMax = r;
-      if (ir < irMin) irMin = ir;
-      if (ir > irMax) irMax = ir;
-    }
-    redDc /= BUFFER_SIZE;
-    irDc /= BUFFER_SIZE;
-    float redAc = redMax - redMin;
-    float irAc = irMax - irMin;
-    if (redDc <= 0 || irDc <= 0 || irAc <= 0) return 0;
+    PerfusionStats stats = computePerfusionStats();
+    if (stats.redDc <= 0 || stats.irDc <= 0 || stats.irAc <= 0) return 0;
 
-    float R = (redAc / redDc) / (irAc / irDc);
-    float spo2 = 110.0f - 25.0f * R;
+    float R = (stats.redAc / stats.redDc) / (stats.irAc / stats.irDc);
+    float spo2 = 110.0f - 25.0f * R + SPO2_CALIBRATION_OFFSET;
     if (spo2 > 100.0f) spo2 = 100.0f;
     if (spo2 < 0.0f) spo2 = 0.0f;
     return (int)round(spo2);
+  }
+
+  // Indice de qualité de signal : un doigt détecté ne garantit pas un
+  // signal exploitable (mouvement, pression insuffisante). Combine
+  // l'indice de perfusion (amplitude AC/DC de l'IR) et la régularité des
+  // intervalles RR (un rythme trop erratique trahit un artefact de
+  // mouvement plutôt qu'une vraie arythmie). Tant que renvoie false, les
+  // valeurs calculées ne doivent pas être présentées comme fiables.
+  bool isSignalReliable() const {
+    PerfusionStats stats = computePerfusionStats();
+    if (stats.irDc <= 0) return false;
+    float perfusionIndex = stats.irAc / stats.irDc;
+    if (perfusionIndex < SQI_MIN_PERFUSION_INDEX) return false;
+
+    int count = min(_rrIndex, RR_BUFFER_LEN);
+    if (count < 3) return false; // pas encore assez de battements pour juger
+
+    float sum = 0;
+    for (int k = 0; k < count; k++) sum += _rrIntervals[orderedIndex(k, _rrIndex, RR_BUFFER_LEN)];
+    float mean = sum / count;
+    if (mean <= 0) return false;
+
+    float sumSq = 0;
+    for (int k = 0; k < count; k++) {
+      float d = _rrIntervals[orderedIndex(k, _rrIndex, RR_BUFFER_LEN)] - mean;
+      sumSq += d * d;
+    }
+    float stddev = sqrt(sumSq / count);
+    float cv = stddev / mean;
+    return cv <= SQI_MAX_RR_CV;
   }
 
   // Fréquence respiratoire : la respiration module l'amplitude/ligne de base
@@ -172,6 +189,31 @@ public:
   }
 
 private:
+  struct PerfusionStats {
+    float redDc, irDc, redAc, irAc;
+  };
+
+  // Statistiques AC/DC communes à computeSpo2() et isSignalReliable(),
+  // pour ne calculer qu'une seule fois le parcours du buffer de 150
+  // échantillons.
+  PerfusionStats computePerfusionStats() const {
+    float redDc = 0, irDc = 0;
+    float redMin = 1e9, redMax = -1e9, irMin = 1e9, irMax = -1e9;
+    for (int i = 0; i < BUFFER_SIZE; i++) {
+      float r = (float)_redBuffer[i];
+      float ir = (float)_irBuffer[i];
+      redDc += r;
+      irDc += ir;
+      if (r < redMin) redMin = r;
+      if (r > redMax) redMax = r;
+      if (ir < irMin) irMin = ir;
+      if (ir > irMax) irMax = ir;
+    }
+    redDc /= BUFFER_SIZE;
+    irDc /= BUFFER_SIZE;
+    return { redDc, irDc, redMax - redMin, irMax - irMin };
+  }
+
   // Indice physique du k-ième élément le plus ancien conservé dans un
   // buffer circulaire de taille bufferLen, rempli via
   // buffer[writeIndex % bufferLen] puis writeIndex++. Nécessaire dès que

@@ -29,8 +29,10 @@ class MeasurementHistoryAdapter :
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
         val m = getItem(position)
         holder.binding.textTime.text = timeFormat.format(Date(m.timestamp))
+        val demoTag = if (m.isDemo) "[DÉMO] " else ""
         holder.binding.textDetails.text =
-            "BPM ${m.bpm} · SpO2 ${m.spo2}% · ${m.temperature}°C · FR ${m.respiratoryRate} · " +
+            "$demoTag" +
+                "BPM ${m.bpm} · SpO2 ${m.spo2}% · ${m.temperature}°C · FR ${m.respiratoryRate} · " +
                 "HRV ${m.hrv} · MEOWS ${m.meowsScore}"
     }
 

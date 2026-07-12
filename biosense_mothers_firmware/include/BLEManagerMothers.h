@@ -18,17 +18,24 @@ public:
     // client (app Android) doit demander l'échange via requestMtu().
     NimBLEDevice::setMTU(BLE_PREFERRED_MTU);
 
+#if BLE_REQUIRE_ENCRYPTION
+    // Bonding sans MITM : le capteur n'a ni écran ni clavier pour saisir un
+    // code ("Just Works"). Le lien est chiffré mais sans forte garantie
+    // d'identité — suffisant contre une écoute passive occasionnelle, pas
+    // contre un attaquant actif déterminé. Voir le disclaimer dans
+    // config_mothers.h avant d'activer ce chemin de code.
+    NimBLEDevice::setSecurityAuth(/*bonding=*/true, /*mitm=*/false, /*sc=*/true);
+    uint32_t charProps = NIMBLE_PROPERTY::READ_ENC | NIMBLE_PROPERTY::NOTIFY;
+#else
+    uint32_t charProps = NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY;
+#endif
+
     _server = NimBLEDevice::createServer();
     NimBLEService* service = _server->createService(SERVICE_UUID);
 
-    _hrChar = service->createCharacteristic(
-        CHAR_HR_UUID, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
-
-    _tempChar = service->createCharacteristic(
-        CHAR_TEMP_UUID, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
-
-    _statusChar = service->createCharacteristic(
-        CHAR_STATUS_UUID, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
+    _hrChar = service->createCharacteristic(CHAR_HR_UUID, charProps);
+    _tempChar = service->createCharacteristic(CHAR_TEMP_UUID, charProps);
+    _statusChar = service->createCharacteristic(CHAR_STATUS_UUID, charProps);
 
     service->start();
 
@@ -45,7 +52,7 @@ public:
   // Envoie les 3 caractéristiques : HR (uint8), Temp (float), Status (JSON).
   void publish(int bpm, int spo2, float tempC, int fr, int hrv,
                int meowsScore, const String& risk, int batteryPct,
-               bool fingerPresent) {
+               bool fingerPresent, bool signalReliable) {
     uint8_t bpmValue = (uint8_t)constrain(bpm, 0, 255);
     _hrChar->setValue(&bpmValue, 1);
     _hrChar->notify();
@@ -63,6 +70,7 @@ public:
     doc["risk"] = risk;
     doc["battery"] = batteryPct;
     doc["finger"] = fingerPresent;
+    doc["sqi"] = signalReliable;
 
     char buffer[256];
     size_t len = serializeJson(doc, buffer, sizeof(buffer));

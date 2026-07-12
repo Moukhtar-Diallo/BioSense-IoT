@@ -347,3 +347,64 @@ construction.
 absente au départ) : LLVM/Clang et MinGW-w64 GCC via `winget`, utilisés
 uniquement pour `pio test -e native` — sans impact sur le firmware ESP32
 lui-même (qui continue à utiliser la toolchain Xtensa habituelle).
+
+---
+
+## 11. Cinq recommandations supplémentaires, toutes implémentées
+
+Suite à une seconde revue, 5 points restants ont été traités (ordre de la
+revue, du plus sûr au plus risqué).
+
+**1. Flag `isDemo` + patiente démo dédiée.** `DemoScenarioRunner` ciblait
+`patients.firstOrNull()` — une vraie patiente si le dashboard en contenait
+déjà une — au lieu de systématiquement une patiente de démonstration.
+Corrigé : le Mode Démo cible désormais toujours une patiente nommée
+"Patiente Démo" (créée si absente, retrouvée sinon via
+`PatientDao.getByName`), et chaque `Measurement` injectée porte
+`isDemo = true`. Badge visuel "DÉMO" ajouté sur la carte patiente
+(`item_patient_card.xml`), tag `[DÉMO]` dans l'historique, colonne "Démo"
+dans le PDF exporté. `AppDatabase` a aussi reçu un
+`fallbackToDestructiveMigration()` (pas d'utilisateurs réels à ce stade).
+
+**2. SpO2 non calibrée.** Ajout de `SPO2_CALIBRATION_OFFSET` (0 par défaut)
+dans `config_mothers.h`, appliqué dans `HeartRateProcessor::computeSpo2()`.
+Tant qu'il vaut 0, la formule n'a pas été calibrée contre un oxymètre de
+référence (BIDMC ne le permettait pas, cf. section 9) — disclaimer ajouté
+dans `PatientDetailActivity` en conséquence.
+
+**3. Indice de qualité de signal (SQI).** `HeartRateProcessor::isSignalReliable()`
+combine l'indice de perfusion (AC/DC de l'IR, seuil `SQI_MIN_PERFUSION_INDEX`)
+et la régularité des intervalles RR (coefficient de variation, seuil
+`SQI_MAX_RR_CV`) — un rythme trop erratique trahit un artefact de mouvement
+plutôt qu'une vraie arythmie. Le JSON BLE gagne un champ `"sqi"` ; l'OLED
+affiche "Signal instable / Ne pas bouger" au lieu de chiffres non fiables ;
+côté app, `BioSenseReading.isUsable()` (= `finger && signalReliable`) fait
+qu'une lecture à signal instable n'est **jamais** enregistrée comme mesure
+en base, plutôt que d'être affichée comme si elle était valide.
+
+**4. Test de pipeline "sans radio".** Extraction de la transformation JSON
+→ `Measurement` dans `BioSenseReadingMapper.kt` (`toMeasurement()`,
+`isUsable()`), auparavant inline dans `MainActivity`. Nouveau test JVM pur
+`BleReplayPipelineTest.kt` (6 cas) qui rejoue des trames JSON telles que le
+firmware les publie réellement (lecture normale, urgence, signal non
+fiable, pas de doigt, JSON tronqué, champs manquants) et vérifie tout le
+trajet parsing → `Measurement`, sans `BluetoothGatt` réel. `BleService`
+gagne aussi `injectReadingForReplay(json)` pour rejouer une trame
+manuellement sur un téléphone réel sans ESP32 disponible (utile pour une
+répétition avant la présentation).
+
+**5. Sécurité BLE (bonding).** Code de chiffrement/bonding NimBLE ajouté
+(`NimBLEDevice::setSecurityAuth` + caractéristiques `READ_ENC`), **derrière
+un flag `BLE_REQUIRE_ENCRYPTION` désactivé par défaut** dans
+`config_mothers.h`. Compilé et vérifié dans les deux états (0 et 1), mais
+**jamais testé avec du vrai matériel** — le comportement du pairing BLE
+("Just Works", sans MITM puisque le capteur n'a ni écran ni clavier) varie
+selon le téléphone/l'OS, et une régression y serait invisible sans
+matériel. Recommandation : ne l'activer qu'après un test complet
+(scan + pairing + lecture) sur le téléphone qui servira à la démo, avec une
+marge de plusieurs jours pour revenir en arrière si besoin — pas la veille
+d'AFYAFEST.
+
+**Vérifié réellement après ces 5 changements** : `pio run` (esp32dev,
+flag à 0 et à 1), `pio test -e native` (32/32), `gradle assembleDebug`,
+`gradle testDebugUnitTest` (7/7 tests : 6 replay + 1 parité MEOWS).

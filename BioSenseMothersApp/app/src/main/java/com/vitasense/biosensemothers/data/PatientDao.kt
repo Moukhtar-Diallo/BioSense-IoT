@@ -18,6 +18,9 @@ interface PatientDao {
     @Query("SELECT * FROM patients WHERE id = :patientId")
     suspend fun getById(patientId: Int): Patient?
 
+    @Query("SELECT * FROM patients WHERE name = :name LIMIT 1")
+    suspend fun getByName(name: String): Patient?
+
     @Insert
     suspend fun insert(patient: Patient): Long
 

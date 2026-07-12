@@ -39,6 +39,8 @@ class PatientAdapter(
         )
 
         val latest = state.latest
+        b.textDemoBadge.visibility = if (latest?.isDemo == true) android.view.View.VISIBLE else android.view.View.GONE
+
         if (latest != null) {
             b.textBpm.text = "BPM ${latest.bpm} ${state.bpmTrend.arrow}"
             b.textSpo2.text = "SpO2 ${latest.spo2}%"

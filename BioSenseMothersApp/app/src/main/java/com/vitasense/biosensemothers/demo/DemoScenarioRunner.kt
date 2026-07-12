@@ -5,22 +5,27 @@ import com.vitasense.biosensemothers.data.Patient
 import com.vitasense.biosensemothers.data.PatientRepository
 import com.vitasense.biosensemothers.model.MeowsCalculator
 import com.vitasense.biosensemothers.model.RiskLevel
-import kotlinx.coroutines.flow.first
 
 // Injecte les valeurs scriptées d'un scénario de démo comme s'il s'agissait
-// d'une mesure reçue par BLE, sur la première patiente du dashboard (ou une
-// patiente de démonstration créée à la volée s'il n'en existe aucune).
+// d'une mesure reçue par BLE. Cible TOUJOURS une patiente de démonstration
+// dédiée (jamais une vraie patiente du dashboard) : sans ça, du Mode Démo
+// répété pourrait polluer l'historique/l'export PDF d'une vraie patiente
+// avec des mesures fictives. La mesure est en plus marquée isDemo = true
+// pour être identifiable sans ambiguïté partout où elle est affichée.
 object DemoScenarioRunner {
+
+    const val DEMO_PATIENT_NAME = "Patiente Démo"
+
+    data class DemoResult(val patientId: Int, val risk: RiskLevel)
 
     suspend fun applyToFirstPatient(
         repository: PatientRepository,
         scenario: DemoScenario
-    ): RiskLevel {
-        val patients = repository.observePatients().first()
-        val patient = patients.firstOrNull() ?: run {
+    ): DemoResult {
+        val patient = repository.getPatientByName(DEMO_PATIENT_NAME) ?: run {
             val newId = repository.addPatient(
                 Patient(
-                    name = "Patiente Démo",
+                    name = DEMO_PATIENT_NAME,
                     gestationalWeekAge = 28,
                     dueDate = "2026-11-01",
                     gravidity = 1,
@@ -54,10 +59,11 @@ object DemoScenarioRunner {
                 riskLevel = meows.risk.label,
                 bloodPressureSystolic = scenario.systolic,
                 bloodPressureDiastolic = scenario.diastolic,
-                notes = "Mode Démo : ${scenario.title}"
+                notes = "Mode Démo : ${scenario.title}",
+                isDemo = true
             )
         )
 
-        return meows.risk
+        return DemoResult(patient.id, meows.risk)
     }
 }

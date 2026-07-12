@@ -63,6 +63,20 @@ class BleService : Service() {
 
     override fun onBind(intent: Intent?): IBinder = binder
 
+    // Rejoue une trame JSON comme si elle venait de la caractéristique
+    // Status BLE, sans connexion réelle. Permet de tester tout le pipeline
+    // (parsing -> Room -> UI -> alerte) sur un téléphone réel sans ESP32 à
+    // disposition — utile pour une répétition avant AFYAFEST. Ne remplace
+    // pas un test avec le vrai matériel, seule l'antenne n'est pas exercée.
+    fun injectReadingForReplay(json: String) {
+        try {
+            val reading = gson.fromJson(json, BioSenseReading::class.java)
+            _lastReading.value = reading
+        } catch (e: Exception) {
+            Log.e(TAG, "Rejeu JSON invalide: $json", e)
+        }
+    }
+
     fun startScanAndConnect() {
         val adapter = (getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
         if (adapter == null || !adapter.isEnabled) {

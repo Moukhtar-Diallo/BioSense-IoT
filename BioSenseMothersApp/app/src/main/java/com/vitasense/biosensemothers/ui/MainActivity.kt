@@ -19,13 +19,13 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import android.widget.Toast
 import com.vitasense.biosensemothers.ble.BleConnectionState
 import com.vitasense.biosensemothers.ble.BleService
-import com.vitasense.biosensemothers.data.Measurement
+import com.vitasense.biosensemothers.ble.isUsable
+import com.vitasense.biosensemothers.ble.toMeasurement
 import com.vitasense.biosensemothers.data.PatientRepository
 import com.vitasense.biosensemothers.databinding.ActivityMainBinding
 import com.vitasense.biosensemothers.demo.DemoScenarioDialog
 import com.vitasense.biosensemothers.demo.DemoScenarioRunner
 import com.vitasense.biosensemothers.model.RiskLevel
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
@@ -95,13 +95,12 @@ class MainActivity : AppCompatActivity() {
         binding.btnDemoMode.setOnClickListener {
             DemoScenarioDialog.show(this) { scenario ->
                 lifecycleScope.launch {
-                    val risk = DemoScenarioRunner.applyToFirstPatient(repository, scenario)
-                    if (risk == RiskLevel.RED) {
+                    val result = DemoScenarioRunner.applyToFirstPatient(repository, scenario)
+                    if (result.risk == RiskLevel.RED) {
                         playAlertSound()
-                        val patientId = repository.observePatients().first().first().id
                         startActivity(
                             Intent(this@MainActivity, AlertActivity::class.java)
-                                .putExtra(AlertActivity.EXTRA_PATIENT_ID, patientId)
+                                .putExtra(AlertActivity.EXTRA_PATIENT_ID, result.patientId)
                         )
                     }
                 }
@@ -160,19 +159,13 @@ class MainActivity : AppCompatActivity() {
                 bleService?.lastReading?.collect { nullableReading ->
                     val reading = nullableReading ?: return@collect
                     val patientId = bleService?.activePatientId ?: return@collect
-                    if (!reading.finger) return@collect
+                    // Pas de doigt, ou signal trop bruité (mouvement, contact
+                    // partiel, cf. sqi côté firmware) : on n'enregistre pas de
+                    // mesure plutôt que de stocker des chiffres douteux comme
+                    // s'ils étaient valides.
+                    if (!reading.isUsable()) return@collect
 
-                    val measurement = Measurement(
-                        patientId = patientId,
-                        bpm = reading.bpm,
-                        spo2 = reading.spo2,
-                        temperature = reading.temp,
-                        respiratoryRate = reading.fr,
-                        hrv = reading.hrv,
-                        meowsScore = reading.meows,
-                        riskLevel = reading.risk
-                    )
-                    repository.addMeasurement(measurement)
+                    repository.addMeasurement(reading.toMeasurement(patientId))
 
                     if (reading.risk == RiskLevel.RED.label) {
                         if (patientsCurrentlyAlerting.add(patientId)) {

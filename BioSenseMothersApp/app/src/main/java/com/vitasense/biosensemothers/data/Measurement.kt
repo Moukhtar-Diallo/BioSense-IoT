@@ -24,5 +24,9 @@ data class Measurement(
     val hasEdema: Boolean? = null,
     val fetalMovements: Int? = null,          // nombre en 2h
     val hemoglobin: Float? = null,            // g/dL
-    val notes: String? = null
+    val notes: String? = null,
+    // true si injectée par le Mode Démo (jamais une vraie mesure capteur/saisie) :
+    // permet de la distinguer visuellement et de ne jamais la confondre avec
+    // le suivi réel d'une patiente.
+    val isDemo: Boolean = false
 )

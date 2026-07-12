@@ -79,10 +79,10 @@ object ReportExporter {
     private fun addMeasurementsTable(document: Document, measurements: List<Measurement>) {
         document.add(Paragraph("Mesures des dernières 24h").setBold().setFontSize(13f))
 
-        val table = Table(UnitValue.createPercentArray(floatArrayOf(1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f)))
+        val table = Table(UnitValue.createPercentArray(floatArrayOf(1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f)))
             .useAllAvailableWidth()
 
-        listOf("Heure", "BPM", "SpO2", "T°C", "FR", "HRV", "MEOWS", "TA").forEach {
+        listOf("Heure", "BPM", "SpO2", "T°C", "FR", "HRV", "MEOWS", "TA", "Démo").forEach {
             table.addHeaderCell(Cell().add(Paragraph(it).setBold()))
         }
 
@@ -99,6 +99,7 @@ object ReportExporter {
                     "${m.bloodPressureSystolic}/${m.bloodPressureDiastolic}"
                 else "—"
             )
+            table.addCell(if (m.isDemo) "OUI" else "—")
         }
 
         document.add(table)

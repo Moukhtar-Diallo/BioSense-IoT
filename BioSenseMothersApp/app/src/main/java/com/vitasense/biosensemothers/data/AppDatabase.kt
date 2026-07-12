@@ -24,7 +24,11 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "biosense_mothers.db"
-                ).build().also { INSTANCE = it }
+                )
+                    // Pas d'utilisateurs réels à ce stade : en cas d'évolution du
+                    // schéma sans migration écrite, on recrée plutôt que de crasher.
+                    .fallbackToDestructiveMigration()
+                    .build().also { INSTANCE = it }
             }
         }
     }
