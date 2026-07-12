@@ -235,3 +235,73 @@ squelettes) :
   requise par Android pour qu'un APK s'installe (sinon build échoue).
 - `local.properties` (SDK path, non versionné) et entrées `.gitignore`
   ajoutées pour `biosense_mothers_firmware/` et `BioSenseMothersApp/`.
+
+---
+
+## 8. Revue de code + correctifs appliqués après coup
+
+Une relecture ciblée a identifié 3 bugs critiques qui auraient cassé une
+démo avec du vrai matériel (le "Mode Démo" les masquait puisqu'il contourne
+entièrement le BLE) :
+
+1. **MTU BLE non négocié** — le JSON de statut (~150 octets) dépasse le MTU
+   ATT par défaut (23 octets, ~20 utiles) ; sans négociation, les
+   notifications étaient tronquées côté Android. Fix : `NimBLEDevice::setMTU(247)`
+   côté firmware + `gatt.requestMtu(247)` côté Android, `discoverServices()`
+   déplacé dans `onMtuChanged`.
+2. **HRV et FR lus hors ordre chronologique** — `_rrIntervals` et `_envBuffer`
+   sont des buffers circulaires ; les fonctions de calcul les relisaient de
+   façon linéaire, ce qui mélangeait les instants après rebouclage (HRV faux
+   après ~30 s d'usage continu, FR après ~64 s). Fix : helper `orderedIndex()`
+   dans `HeartRateProcessor.h`.
+3. **Alerte rouge en boucle** — une lecture BLE rouge toutes les secondes
+   relançait `AlertActivity` + le son à chaque fois (pas de debounce, pas de
+   `singleTop`). Fix : `launchMode="singleTop"` + `onNewIntent()`, et
+   déclenchement uniquement sur la transition non-rouge → rouge
+   (`patientsCurrentlyAlerting` dans `MainActivity`).
+
+Les trois correctifs sont vérifiés par recompilation réelle (`pio run` et
+`gradle assembleDebug`, tous deux `SUCCESS`).
+
+## 9. Validation réelle des algorithmes PPG (BIDMC/PhysioNet)
+
+Le dataset d'entraînement IA (`train_model/train_risk_model.py`) est
+synthétique par nécessité (voir section 3), mais les **algorithmes
+d'extraction du signal** (BPM, FR, HRV dans `HeartRateProcessor.h`) ont pu
+être validés contre un vrai dataset physiologique : le
+[BIDMC PPG and Respiration Dataset](https://physionet.org/content/bidmc/1.0.0/)
+(PhysioNet, 20 patients ICU réels sur 53 disponibles, téléchargés dans
+`train_model/bidmc_validation/`).
+
+Méthode (`train_model/validate_extraction_bidmc.py`) : portage fidèle en
+Python de la même logique que le firmware C++ (filtre EMA, détection de
+pic, réfractaire 300 ms, enveloppe respiratoire 1 Hz), signal PLETH
+ré-échantillonné 125→100 Hz pour coller au `SAMPLE_RATE` du firmware.
+
+**Résultats (détail complet : `train_model/VALIDATION_RESULTS.md`) :**
+
+| Paramètre | MAE moyenne | Corrélation moyenne |
+|---|---|---|
+| BPM | 1,40 bpm | 0,23 |
+| FR | 2,99 /min | 0,05 |
+| SpO2 | non testable — BIDMC n'a qu'un seul canal PPG, pas les 2 longueurs d'onde rouge/IR requises par la formule | — |
+
+**BPM : résultat défendable** (erreur moyenne ~1,4 bpm sur du signal ICU
+réel, pas forcément propre).
+
+**FR : pas fiable en l'état** — corrélation quasi nulle avec la vérité
+terrain, 3 patients sur 20 avec erreur > 5 respirations/min. Conforme à la
+littérature (l'extraction de FR depuis un PPG est un problème de recherche
+difficile). **Conséquence produit appliquée** : ajout d'un champ de saisie
+manuelle de la FR dans `ManualInputActivity` (comptage par l'agent de
+santé), désormais **prioritaire** sur la valeur automatique dans le calcul
+MEOWS, + disclaimer explicite affiché dans `PatientDetailActivity` partout
+où la FR automatique est montrée.
+
+**Recommandation pour le pitch AFYAFEST** : présenter le score MEOWS (règle
+validée cliniquement) comme le moteur de décision principal, et le
+classifieur `.tflite` comme un prototype exploratoire (roadmap phase 2 :
+collecte de données réelles pendant un pilote avec consentement) plutôt que
+comme un modèle déjà validé — la circularité dataset synthétique →
+labels dérivés des mêmes seuils MEOWS limite intrinsèquement sa valeur
+ajoutée actuelle.

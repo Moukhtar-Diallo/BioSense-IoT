@@ -136,8 +136,11 @@ class PatientDetailActivity : AppCompatActivity() {
         val latest = measurements.firstOrNull()
         binding.textRealtimeValues.text = if (latest != null) {
             "BPM: ${latest.bpm}   SpO2: ${latest.spo2}%   Temp: ${latest.temperature}°C\n" +
-                "FR: ${latest.respiratoryRate}/min   HRV: ${latest.hrv} ms\n" +
-                "MEOWS: ${latest.meowsScore}   Risque: ${latest.riskLevel.uppercase()}"
+                "FR: ${latest.respiratoryRate}/min*   HRV: ${latest.hrv} ms\n" +
+                "MEOWS: ${latest.meowsScore}   Risque: ${latest.riskLevel.uppercase()}\n" +
+                "* FR estimée par PPG : précision non validée sur données réelles " +
+                "(corrélation ~0,05 vs vérité terrain, cf. VALIDATION_RESULTS.md). " +
+                "Préférer une saisie manuelle via l'onglet Saisies manuelles."
         } else {
             "Aucune mesure disponible"
         }

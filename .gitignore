@@ -25,6 +25,11 @@ ai_model/__pycache__/
 ai_model/*.pyc
 ai_model/mimic-iv-demo/
 train_model/__pycache__/
+# Données brutes BIDMC (PhysioNet) : ~55 Mo, régénérables via
+# validate_extraction_bidmc.py. Seul le résumé (VALIDATION_RESULTS.md /
+# validation_results.csv) est versionné.
+train_model/bidmc_validation/*.csv
+!train_model/bidmc_validation/validation_results.csv
 
 # OS
 .DS_Store

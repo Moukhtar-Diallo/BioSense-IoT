@@ -37,6 +37,8 @@ class BleService : Service() {
         val CCC_DESCRIPTOR_UUID: UUID = UUID.fromString("00002902-0000-1000-8000-00805F9B34FB")
 
         private const val SCAN_TIMEOUT_MS = 10_000L
+        // Doit correspondre à BLE_PREFERRED_MTU côté firmware (config_mothers.h).
+        private const val REQUESTED_MTU = 247
     }
 
     inner class LocalBinder : Binder() {
@@ -113,12 +115,22 @@ class BleService : Service() {
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
             when (newState) {
                 BluetoothProfile.STATE_CONNECTED -> {
-                    gatt.discoverServices()
+                    // Le JSON de statut (~150 octets) dépasse le MTU ATT par défaut
+                    // (23 octets, ~20 utiles) : sans cet échange, les notifications
+                    // sont tronquées et le parsing JSON échoue silencieusement.
+                    // discoverServices() n'est lancé qu'après la réponse MTU.
+                    if (!gatt.requestMtu(REQUESTED_MTU)) {
+                        gatt.discoverServices()
+                    }
                 }
                 BluetoothProfile.STATE_DISCONNECTED -> {
                     _connectionState.value = BleConnectionState.Disconnected
                 }
             }
+        }
+
+        override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
+            gatt.discoverServices()
         }
 
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {

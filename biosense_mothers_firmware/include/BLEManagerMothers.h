@@ -12,6 +12,11 @@ public:
   void begin() {
     NimBLEDevice::init(BLE_DEVICE_NAME);
     NimBLEDevice::setPower(ESP_PWR_LVL_P9);
+    // Le JSON de statut (~150 octets) dépasse largement le MTU ATT par
+    // défaut (23 octets, ~20 utiles) : sans négociation, les notifications
+    // sont tronquées. Ceci déclare le MTU max accepté côté serveur ; le
+    // client (app Android) doit demander l'échange via requestMtu().
+    NimBLEDevice::setMTU(BLE_PREFERRED_MTU);
 
     _server = NimBLEDevice::createServer();
     NimBLEService* service = _server->createService(SERVICE_UUID);

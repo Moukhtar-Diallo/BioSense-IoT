@@ -34,6 +34,7 @@
         <activity
             android:name=".ui.AlertActivity"
             android:exported="false"
+            android:launchMode="singleTop"
             android:turnScreenOn="true"
             android:showWhenLocked="true"
             android:theme="@style/Theme.BioSenseMothers.Alert" />

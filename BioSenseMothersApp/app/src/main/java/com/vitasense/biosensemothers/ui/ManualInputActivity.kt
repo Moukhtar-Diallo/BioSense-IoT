@@ -12,8 +12,12 @@ import kotlinx.coroutines.launch
 
 // Saisies complémentaires non mesurées par les capteurs (TA, glycémie, poids,
 // œdèmes, mouvements fœtaux, hémoglobine, notes). Les valeurs automatiques
-// (BPM/SpO2/Temp/FR) de la dernière mesure connue sont reportées pour
-// recalculer un score MEOWS complet incluant la tension artérielle.
+// (BPM/SpO2/Temp) de la dernière mesure connue sont reportées pour recalculer
+// un score MEOWS complet incluant la tension artérielle. La fréquence
+// respiratoire fait exception : sa version PPG automatique s'est révélée peu
+// fiable sur données réelles (cf. train_model/VALIDATION_RESULTS.md,
+// corrélation ~0,05 avec la vérité terrain), donc la saisie manuelle est
+// toujours prioritaire sur la valeur automatique quand elle est renseignée.
 class ManualInputActivity : AppCompatActivity() {
 
     companion object {
@@ -42,6 +46,7 @@ class ManualInputActivity : AppCompatActivity() {
     private fun saveManualInput() {
         val systolic = binding.inputSystolic.text?.toString()?.toIntOrNull()
         val diastolic = binding.inputDiastolic.text?.toString()?.toIntOrNull()
+        val manualFr = binding.inputRespiratoryRate.text?.toString()?.toIntOrNull()
         val glucose = binding.inputGlucose.text?.toString()?.toFloatOrNull()
         val weight = binding.inputWeight.text?.toString()?.toFloatOrNull()
         val hasEdema = binding.switchEdema.isChecked
@@ -49,7 +54,7 @@ class ManualInputActivity : AppCompatActivity() {
         val hemoglobin = binding.inputHemoglobin.text?.toString()?.toFloatOrNull()
         val notes = binding.inputNotes.text?.toString()?.trim()
 
-        val error = validate(systolic, diastolic, glucose, weight, fetalMovements, hemoglobin)
+        val error = validate(systolic, diastolic, manualFr, glucose, weight, fetalMovements, hemoglobin)
         if (error != null) {
             Toast.makeText(this, error, Toast.LENGTH_SHORT).show()
             return
@@ -60,7 +65,8 @@ class ManualInputActivity : AppCompatActivity() {
             val bpm = lastAuto?.bpm ?: 0
             val spo2 = lastAuto?.spo2 ?: 0
             val temp = lastAuto?.temperature ?: 0f
-            val fr = lastAuto?.respiratoryRate ?: 0
+            // Comptage manuel prioritaire sur l'estimation PPG automatique (cf. commentaire de classe).
+            val fr = manualFr ?: (lastAuto?.respiratoryRate ?: 0)
             val hrv = lastAuto?.hrv ?: 0
 
             val meows = MeowsCalculator.compute(bpm, spo2, temp, fr, systolic)
@@ -89,11 +95,12 @@ class ManualInputActivity : AppCompatActivity() {
     }
 
     private fun validate(
-        systolic: Int?, diastolic: Int?, glucose: Float?, weight: Float?,
+        systolic: Int?, diastolic: Int?, manualFr: Int?, glucose: Float?, weight: Float?,
         fetalMovements: Int?, hemoglobin: Float?
     ): String? {
         if (systolic != null && systolic !in 60..220) return "Tension systolique hors plage (60–220 mmHg)"
         if (diastolic != null && diastolic !in 40..130) return "Tension diastolique hors plage (40–130 mmHg)"
+        if (manualFr != null && manualFr !in 8..60) return "Fréquence respiratoire hors plage (8–60/min)"
         if (glucose != null && (glucose < 1.0f || glucose > 30.0f)) return "Glycémie hors plage (1,0–30,0 mmol/L)"
         if (weight != null && (weight < 30f || weight > 150f)) return "Poids hors plage (30–150 kg)"
         if (fetalMovements != null && fetalMovements !in 0..50) return "Mouvements fœtaux hors plage (0–50)"

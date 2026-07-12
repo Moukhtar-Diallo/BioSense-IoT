@@ -12,6 +12,7 @@
 #define CHAR_TEMP_UUID         "00002A1C-0000-1000-8000-00805F9B34FB"
 #define CHAR_STATUS_UUID       "AAAA0001-1234-1234-1234-123456789ABC"
 // JSON : { "bpm":0, "spo2":0, "temp":0.0, "fr":0, "hrv":0, "meows":0, "risk":"green", "battery":0, "finger":false }
+#define BLE_PREFERRED_MTU      247   // >= taille du JSON de statut + marge
 
 // ─── Acquisition PPG ────────────────────────────────────────────────────
 #define SAMPLE_RATE   100      // Hz

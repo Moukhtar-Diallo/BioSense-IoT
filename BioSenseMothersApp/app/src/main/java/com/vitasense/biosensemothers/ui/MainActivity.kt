@@ -41,6 +41,12 @@ class MainActivity : AppCompatActivity() {
     private var bleService: BleService? = null
     private var activeMeasurePatient: PatientCardUiState? = null
 
+    // Patientes pour lesquelles une alerte rouge est déjà affichée : évite de
+    // relancer le son + l'écran d'alerte à chaque lecture BLE (1/seconde)
+    // tant que le risque reste rouge. Une nouvelle alerte n'est déclenchée
+    // que sur la transition non-rouge → rouge (nouvel épisode).
+    private val patientsCurrentlyAlerting = mutableSetOf<Int>()
+
     private val bleConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, service: IBinder) {
             bleService = (service as BleService.LocalBinder).getService()
@@ -169,11 +175,15 @@ class MainActivity : AppCompatActivity() {
                     repository.addMeasurement(measurement)
 
                     if (reading.risk == RiskLevel.RED.label) {
-                        playAlertSound()
-                        startActivity(
-                            Intent(this@MainActivity, AlertActivity::class.java)
-                                .putExtra(AlertActivity.EXTRA_PATIENT_ID, patientId)
-                        )
+                        if (patientsCurrentlyAlerting.add(patientId)) {
+                            playAlertSound()
+                            startActivity(
+                                Intent(this@MainActivity, AlertActivity::class.java)
+                                    .putExtra(AlertActivity.EXTRA_PATIENT_ID, patientId)
+                            )
+                        }
+                    } else {
+                        patientsCurrentlyAlerting.remove(patientId)
                     }
                 }
             }

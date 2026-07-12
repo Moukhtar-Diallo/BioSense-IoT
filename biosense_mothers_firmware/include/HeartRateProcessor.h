@@ -116,18 +116,21 @@ public:
   // du signal IR à 0.2-0.5 Hz (12-30 resp/min). On détecte les pics de
   // l'enveloppe basse fréquence accumulée sur une fenêtre de FR_WINDOW_SEC.
   int computeRespiratoryRate() const {
-    int n = min(_envIndex, (int)(sizeof(_envBuffer) / sizeof(_envBuffer[0])));
-    if (n < 10) return 0;
+    int m = min(_envIndex, ENV_BUFFER_LEN);
+    if (m < 10) return 0;
 
     // Lissage supplémentaire puis détection de pics simples (dérivée qui
     // change de signe avec hystérésis), équivalent à une FFT allégée pour
-    // ce cas d'usage à très basse fréquence.
-    float smoothed[64];
-    int m = min(n, 64);
+    // ce cas d'usage à très basse fréquence. Les échantillons sont relus
+    // dans l'ordre chronologique réel (du plus ancien au plus récent),
+    // sinon le rebouclage du buffer circulaire mélange les instants une
+    // fois _envIndex > ENV_BUFFER_LEN.
+    float smoothed[ENV_BUFFER_LEN];
     float k = 0.3f;
-    smoothed[0] = _envBuffer[0];
+    smoothed[0] = _envBuffer[orderedIndex(0, _envIndex, ENV_BUFFER_LEN)];
     for (int i = 1; i < m; i++) {
-      smoothed[i] = k * _envBuffer[i] + (1.0f - k) * smoothed[i - 1];
+      float sample = _envBuffer[orderedIndex(i, _envIndex, ENV_BUFFER_LEN)];
+      smoothed[i] = k * sample + (1.0f - k) * smoothed[i - 1];
     }
 
     int peaks = 0;
@@ -143,21 +146,25 @@ public:
     return (int)round(breathsPerMin);
   }
 
-  // HRV = RMSSD (ms) sur les intervalles RR consécutifs.
+  // HRV = RMSSD (ms) sur les intervalles RR consécutifs, relus dans l'ordre
+  // chronologique réel (cf. orderedIndex : même correction que pour la FR,
+  // sinon RMSSD devient faux dès que _rrIndex dépasse RR_BUFFER_LEN, ce qui
+  // arrive en moins d'une minute à un rythme cardiaque normal).
   int computeHrv() const {
-    int count = min(_rrIndex, (int)(sizeof(_rrIntervals) / sizeof(_rrIntervals[0])));
+    int count = min(_rrIndex, RR_BUFFER_LEN);
     if (count < 3) return 0;
 
     float sumSqDiff = 0;
     int n = 0;
-    for (int i = 1; i < count; i++) {
-      float rr1 = _rrIntervals[i - 1];
-      float rr2 = _rrIntervals[i];
-      if (rr1 > 300 && rr1 < 2000 && rr2 > 300 && rr2 < 2000) {
-        float diff = rr2 - rr1;
+    float prevRr = _rrIntervals[orderedIndex(0, _rrIndex, RR_BUFFER_LEN)];
+    for (int k = 1; k < count; k++) {
+      float rr = _rrIntervals[orderedIndex(k, _rrIndex, RR_BUFFER_LEN)];
+      if (prevRr > 300 && prevRr < 2000 && rr > 300 && rr < 2000) {
+        float diff = rr - prevRr;
         sumSqDiff += diff * diff;
         n++;
       }
+      prevRr = rr;
     }
     if (n == 0) return 0;
     float rmssd = sqrt(sumSqDiff / n);
@@ -165,6 +172,17 @@ public:
   }
 
 private:
+  // Indice physique du k-ième élément le plus ancien conservé dans un
+  // buffer circulaire de taille bufferLen, rempli via
+  // buffer[writeIndex % bufferLen] puis writeIndex++. Nécessaire dès que
+  // writeIndex a dépassé bufferLen : l'indice 0 du tableau n'est alors
+  // plus l'échantillon le plus ancien.
+  // k doit être dans [0, min(writeIndex, bufferLen)[ (garanti par les appelants).
+  static int orderedIndex(int k, int writeIndex, int bufferLen) {
+    int startIdx = (writeIndex > bufferLen) ? (writeIndex % bufferLen) : 0;
+    return (startIdx + k) % bufferLen;
+  }
+
   uint32_t _irBuffer[BUFFER_SIZE];
   uint32_t _redBuffer[BUFFER_SIZE];
   int _irIndex = 0;
