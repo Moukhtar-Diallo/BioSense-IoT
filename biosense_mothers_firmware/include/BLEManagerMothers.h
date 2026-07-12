@@ -1,0 +1,73 @@
+#pragma once
+
+#include <NimBLEDevice.h>
+#include <ArduinoJson.h>
+#include "config_mothers.h"
+
+// Service BLE GATT "maternité" : expose BPM, température et un JSON complet
+// de statut (tous les paramètres + score MEOWS + niveau de risque).
+
+class BLEManagerMothers {
+public:
+  void begin() {
+    NimBLEDevice::init(BLE_DEVICE_NAME);
+    NimBLEDevice::setPower(ESP_PWR_LVL_P9);
+
+    _server = NimBLEDevice::createServer();
+    NimBLEService* service = _server->createService(SERVICE_UUID);
+
+    _hrChar = service->createCharacteristic(
+        CHAR_HR_UUID, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
+
+    _tempChar = service->createCharacteristic(
+        CHAR_TEMP_UUID, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
+
+    _statusChar = service->createCharacteristic(
+        CHAR_STATUS_UUID, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
+
+    service->start();
+
+    NimBLEAdvertising* advertising = NimBLEDevice::getAdvertising();
+    advertising->addServiceUUID(SERVICE_UUID);
+    advertising->setName(BLE_DEVICE_NAME);
+    advertising->start();
+  }
+
+  bool isConnected() const {
+    return _server != nullptr && _server->getConnectedCount() > 0;
+  }
+
+  // Envoie les 3 caractéristiques : HR (uint8), Temp (float), Status (JSON).
+  void publish(int bpm, int spo2, float tempC, int fr, int hrv,
+               int meowsScore, const String& risk, int batteryPct,
+               bool fingerPresent) {
+    uint8_t bpmValue = (uint8_t)constrain(bpm, 0, 255);
+    _hrChar->setValue(&bpmValue, 1);
+    _hrChar->notify();
+
+    _tempChar->setValue(tempC);
+    _tempChar->notify();
+
+    StaticJsonDocument<256> doc;
+    doc["bpm"] = bpm;
+    doc["spo2"] = spo2;
+    doc["temp"] = tempC;
+    doc["fr"] = fr;
+    doc["hrv"] = hrv;
+    doc["meows"] = meowsScore;
+    doc["risk"] = risk;
+    doc["battery"] = batteryPct;
+    doc["finger"] = fingerPresent;
+
+    char buffer[256];
+    size_t len = serializeJson(doc, buffer, sizeof(buffer));
+    _statusChar->setValue((uint8_t*)buffer, len);
+    _statusChar->notify();
+  }
+
+private:
+  NimBLEServer* _server = nullptr;
+  NimBLECharacteristic* _hrChar = nullptr;
+  NimBLECharacteristic* _tempChar = nullptr;
+  NimBLECharacteristic* _statusChar = nullptr;
+};

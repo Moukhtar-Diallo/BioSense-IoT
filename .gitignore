@@ -1,6 +1,8 @@
 # PlatformIO
 biosense_firmware/.pio/
 biosense_firmware/.vscode/
+biosense_mothers_firmware/.pio/
+biosense_mothers_firmware/.vscode/
 
 # Android build
 BioSenseApp/.gradle/
@@ -8,6 +10,11 @@ BioSenseApp/build/
 BioSenseApp/app/build/
 BioSenseApp/local.properties
 BioSenseApp/.idea/
+BioSenseMothersApp/.gradle/
+BioSenseMothersApp/build/
+BioSenseMothersApp/app/build/
+BioSenseMothersApp/local.properties
+BioSenseMothersApp/.idea/
 *.apk
 *.aab
 *.keystore
@@ -17,6 +24,7 @@ BioSenseApp/.idea/
 ai_model/__pycache__/
 ai_model/*.pyc
 ai_model/mimic-iv-demo/
+train_model/__pycache__/
 
 # OS
 .DS_Store

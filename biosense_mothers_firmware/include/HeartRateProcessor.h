@@ -1,0 +1,224 @@
+#pragma once
+
+#include <Arduino.h>
+#include <math.h>
+#include "config_mothers.h"
+
+// Traitement du signal PPG (MAX30102) pour extraire :
+//  - BPM (détection de pics sur IR filtré)
+//  - SpO2 (ratio AC/DC rouge vs IR)
+//  - Fréquence respiratoire (modulation basse fréquence de l'enveloppe IR)
+//  - HRV / RMSSD (variabilité des intervalles RR)
+//
+// Buffer circulant rempli à SAMPLE_RATE Hz par la task d'acquisition (core 0).
+// Toutes les fonctions de calcul lisent le buffer déjà rempli (core 1).
+
+class HeartRateProcessor {
+public:
+  HeartRateProcessor() {
+    reset();
+  }
+
+  void reset() {
+    _irIndex = 0;
+    _redIndex = 0;
+    memset(_irBuffer, 0, sizeof(_irBuffer));
+    memset(_redBuffer, 0, sizeof(_redBuffer));
+    _lastFiltered = 0;
+    _emaBaseline = 0;
+    _peakCount = 0;
+    _lastPeakMs = 0;
+    _rrIndex = 0;
+    memset(_rrIntervals, 0, sizeof(_rrIntervals));
+    _envIndex = 0;
+    memset(_envBuffer, 0, sizeof(_envBuffer));
+    _envSampleAccum = 0;
+    _envSampleCount = 0;
+    _lastEnvMs = 0;
+  }
+
+  // Présence du doigt : IR brut < seuil -> pas de doigt
+  bool isFingerPresent(uint32_t irRaw) const {
+    return irRaw >= FINGER_IR_THRESHOLD;
+  }
+
+  // À appeler à SAMPLE_RATE Hz (100 Hz) depuis la task d'acquisition.
+  // Alimente le buffer circulant, le filtre passe-bas, la détection de pics
+  // (pour BPM + HRV) et l'accumulation de l'enveloppe basse fréquence
+  // (pour la fréquence respiratoire).
+  void addSample(uint32_t irRaw, uint32_t redRaw, uint32_t nowMs) {
+    _irBuffer[_irIndex] = irRaw;
+    _redBuffer[_irIndex] = redRaw;
+    _irIndex = (_irIndex + 1) % BUFFER_SIZE;
+
+    // Filtre passe-bas (moyenne mobile exponentielle) équivalent à un
+    // Butterworth du 1er ordre à faible coût CPU, adapté à l'ESP32.
+    const float alpha = 0.2f;
+    float filtered = alpha * (float)irRaw + (1.0f - alpha) * _lastFiltered;
+    float derivative = filtered - _lastFiltered;
+    _lastFiltered = filtered;
+
+    // Ligne de base lente (fenêtre ~2s) utilisée pour la détection de pic
+    // adaptative et comme entrée de l'enveloppe respiratoire.
+    const float betaBaseline = 0.02f;
+    _emaBaseline = betaBaseline * filtered + (1.0f - betaBaseline) * _emaBaseline;
+
+    detectPeak(filtered, derivative, nowMs);
+    accumulateRespirationEnvelope(filtered, nowMs);
+  }
+
+  // BPM calculé sur les pics détectés dans la fenêtre glissante.
+  int computeBpm() const {
+    if (_peakCount < 2) return 0;
+    // Moyenne des intervalles RR valides (150-2000 ms -> 30-400 bpm réalistes)
+    float sumMs = 0;
+    int n = 0;
+    int count = min(_rrIndex, (int)(sizeof(_rrIntervals) / sizeof(_rrIntervals[0])));
+    for (int i = 0; i < count; i++) {
+      if (_rrIntervals[i] > 300 && _rrIntervals[i] < 2000) {
+        sumMs += _rrIntervals[i];
+        n++;
+      }
+    }
+    if (n == 0) return 0;
+    float avgRrMs = sumMs / n;
+    return (int)round(60000.0f / avgRrMs);
+  }
+
+  // SpO2 = 110 - 25*R, avec R = (AC_rouge/DC_rouge) / (AC_IR/DC_IR)
+  int computeSpo2() const {
+    float redDc = 0, irDc = 0;
+    float redMin = 1e9, redMax = -1e9, irMin = 1e9, irMax = -1e9;
+    for (int i = 0; i < BUFFER_SIZE; i++) {
+      float r = (float)_redBuffer[i];
+      float ir = (float)_irBuffer[i];
+      redDc += r;
+      irDc += ir;
+      if (r < redMin) redMin = r;
+      if (r > redMax) redMax = r;
+      if (ir < irMin) irMin = ir;
+      if (ir > irMax) irMax = ir;
+    }
+    redDc /= BUFFER_SIZE;
+    irDc /= BUFFER_SIZE;
+    float redAc = redMax - redMin;
+    float irAc = irMax - irMin;
+    if (redDc <= 0 || irDc <= 0 || irAc <= 0) return 0;
+
+    float R = (redAc / redDc) / (irAc / irDc);
+    float spo2 = 110.0f - 25.0f * R;
+    if (spo2 > 100.0f) spo2 = 100.0f;
+    if (spo2 < 0.0f) spo2 = 0.0f;
+    return (int)round(spo2);
+  }
+
+  // Fréquence respiratoire : la respiration module l'amplitude/ligne de base
+  // du signal IR à 0.2-0.5 Hz (12-30 resp/min). On détecte les pics de
+  // l'enveloppe basse fréquence accumulée sur une fenêtre de FR_WINDOW_SEC.
+  int computeRespiratoryRate() const {
+    int n = min(_envIndex, (int)(sizeof(_envBuffer) / sizeof(_envBuffer[0])));
+    if (n < 10) return 0;
+
+    // Lissage supplémentaire puis détection de pics simples (dérivée qui
+    // change de signe avec hystérésis), équivalent à une FFT allégée pour
+    // ce cas d'usage à très basse fréquence.
+    float smoothed[64];
+    int m = min(n, 64);
+    float k = 0.3f;
+    smoothed[0] = _envBuffer[0];
+    for (int i = 1; i < m; i++) {
+      smoothed[i] = k * _envBuffer[i] + (1.0f - k) * smoothed[i - 1];
+    }
+
+    int peaks = 0;
+    for (int i = 1; i < m - 1; i++) {
+      if (smoothed[i] > smoothed[i - 1] && smoothed[i] >= smoothed[i + 1]) {
+        peaks++;
+      }
+    }
+    if (peaks == 0) return 0;
+
+    float elapsedSec = (float)m; // 1 échantillon d'enveloppe par seconde
+    float breathsPerMin = (peaks * 60.0f) / elapsedSec;
+    return (int)round(breathsPerMin);
+  }
+
+  // HRV = RMSSD (ms) sur les intervalles RR consécutifs.
+  int computeHrv() const {
+    int count = min(_rrIndex, (int)(sizeof(_rrIntervals) / sizeof(_rrIntervals[0])));
+    if (count < 3) return 0;
+
+    float sumSqDiff = 0;
+    int n = 0;
+    for (int i = 1; i < count; i++) {
+      float rr1 = _rrIntervals[i - 1];
+      float rr2 = _rrIntervals[i];
+      if (rr1 > 300 && rr1 < 2000 && rr2 > 300 && rr2 < 2000) {
+        float diff = rr2 - rr1;
+        sumSqDiff += diff * diff;
+        n++;
+      }
+    }
+    if (n == 0) return 0;
+    float rmssd = sqrt(sumSqDiff / n);
+    return (int)round(rmssd);
+  }
+
+private:
+  uint32_t _irBuffer[BUFFER_SIZE];
+  uint32_t _redBuffer[BUFFER_SIZE];
+  int _irIndex = 0;
+  int _redIndex = 0;
+
+  float _lastFiltered = 0;
+  float _emaBaseline = 0;
+
+  // Détection de pics pour BPM / HRV
+  int _peakCount = 0;
+  uint32_t _lastPeakMs = 0;
+  static const int RR_BUFFER_LEN = 40;
+  float _rrIntervals[RR_BUFFER_LEN];
+  int _rrIndex = 0;
+
+  // Enveloppe basse fréquence pour la fréquence respiratoire
+  static const int ENV_BUFFER_LEN = 64; // ~64 s à 1 échantillon/s
+  float _envBuffer[ENV_BUFFER_LEN];
+  int _envIndex = 0;
+  float _envSampleAccum = 0;
+  int _envSampleCount = 0;
+  uint32_t _lastEnvMs = 0;
+
+  void detectPeak(float filtered, float derivative, uint32_t nowMs) {
+    static float lastDerivative = 0;
+    // Front descendant de la dérivée au-dessus de la ligne de base = pic systolique
+    bool risingEdge = (lastDerivative > 0 && derivative <= 0);
+    lastDerivative = derivative;
+
+    if (risingEdge && filtered > _emaBaseline) {
+      // Anti-rebond : au moins 300 ms entre deux pics (bpm max ~200)
+      if (_lastPeakMs == 0 || (nowMs - _lastPeakMs) > 300) {
+        if (_lastPeakMs != 0) {
+          float rr = (float)(nowMs - _lastPeakMs);
+          _rrIntervals[_rrIndex % RR_BUFFER_LEN] = rr;
+          _rrIndex++;
+        }
+        _lastPeakMs = nowMs;
+        _peakCount++;
+      }
+    }
+  }
+
+  void accumulateRespirationEnvelope(float filtered, uint32_t nowMs) {
+    // On moyenne le signal filtré sur 1 seconde -> 1 échantillon d'enveloppe/s
+    _envSampleAccum += filtered;
+    _envSampleCount++;
+    if (nowMs - _lastEnvMs >= 1000) {
+      float avg = _envSampleAccum / max(1, _envSampleCount);
+      _envBuffer[_envIndex % ENV_BUFFER_LEN] = avg;
+      _envIndex++;
+      _envSampleAccum = 0;
+      _envSampleCount = 0;
+      _lastEnvMs = nowMs;
+    }
+  }
+};

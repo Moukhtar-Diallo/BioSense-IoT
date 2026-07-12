@@ -1,0 +1,237 @@
+# BioSense for Mothers — Handoff / résumé complet
+
+Projet réalisé pour VitaSense Technologies (AFYAFEST 2026, Dakar). Tout a été
+créé dans des dossiers **neufs**, séparés du projet original `BioSenseApp/` /
+`biosense_firmware/` (jamais lus ni modifiés), sous :
+
+```
+C:\Users\GAMESHOP\Desktop\Bioscience_project\
+├── biosense_mothers_firmware\   ← firmware ESP32 (PlatformIO)
+├── BioSenseMothersApp\          ← app Android (Kotlin)
+└── train_model\                ← script d'entraînement IA (Python)
+```
+
+Ce document explique **ce qui a été fait, pourquoi, et ce qui a été
+réellement vérifié** (pas seulement écrit), pour permettre une comparaison
+avec une autre implémentation.
+
+---
+
+## 1. Firmware ESP32 — `biosense_mothers_firmware/`
+
+### Arborescence
+```
+platformio.ini
+include/
+  config_mothers.h        seuils obstétricaux + UUID BLE + broches
+  HeartRateProcessor.h    BPM, SpO2, FR, HRV à partir du signal PPG brut
+  MeowsCalculator.h       score MEOWS embarqué
+  BLEManagerMothers.h     service GATT NimBLE + JSON de statut
+src/
+  main.cpp                boucle principale, 2 tasks FreeRTOS (core 0 / core 1)
+```
+
+### Détail des fichiers
+
+**`config_mothers.h`** — broches (SDA=21, SCL=22, INT_MAX30102=4), UUID BLE
+(service 0x180D, caractéristiques HR 0x2A37 / Temp 0x2A1C / Status custom),
+et tous les seuils cliniques OMS/NICE/ACOG (HR, SpO2, température, FR, HRV,
+seuils MEOWS vert/orange/rouge).
+
+**`HeartRateProcessor.h`** — classe qui consomme le buffer PPG (150
+échantillons à 100 Hz) :
+- **BPM** : filtre passe-bas (moyenne mobile exponentielle, équivalent léger
+  à un Butterworth 1er ordre), détection de pic par changement de signe de la
+  dérivée au-dessus d'une ligne de base adaptative, anti-rebond à 300 ms.
+- **SpO2** : ratio R = (AC_rouge/DC_rouge)/(AC_IR/DC_IR), SpO2 = 110 − 25·R
+  (formule empirique standard MAX30102).
+- **Fréquence respiratoire** : accumulation d'une enveloppe basse fréquence
+  (1 échantillon/s sur ~64 s), lissage puis comptage de pics — approxime la
+  modulation respiratoire du signal IR (0,2–0,5 Hz) sans FFT complète.
+- **HRV (RMSSD)** : intervalles RR successifs à partir des pics détectés,
+  racine de la moyenne des carrés des différences consécutives.
+- **Présence du doigt** : IR brut < 50000 → pas de doigt.
+
+**`MeowsCalculator.h`** — implémente le score MEOWS avec les scores partiels
+exacts du tableau du brief (BPM, SpO2, Temp, FR), somme totale, mapping
+vers `green`/`orange`/`red` (seuils 3 et 5).
+
+**`BLEManagerMothers.h`** — service GATT NimBLE avec 3 caractéristiques
+(HR uint8, Temp float, Status JSON via ArduinoJson), notify toutes les
+secondes, JSON exactement au format du brief
+(`{bpm, spo2, temp, fr, hrv, meows, risk, battery, finger}`).
+
+**`main.cpp`** — 2 tasks FreeRTOS : acquisition PPG en continu sur le core 0,
+calcul + affichage OLED + publication BLE toutes les secondes sur le core 1
+(mutex partagé). Buzzer/LED 3 s si risque rouge. Deep sleep après 10 s sans
+doigt. J'ai ajouté une lecture de batterie par pont diviseur sur GPIO34 (non
+spécifié dans le câblage d'origine — **à calibrer selon le pont réel**).
+
+### Vérification réelle
+✅ **`pio run` compile avec succès** : RAM 11,7% (38 220/327 680 o), Flash
+49,6% (649 745/1 310 720 o). Toutes les libs (NimBLE-Arduino, MAX3010x,
+SSD1306, MLX90614, ArduinoJson) se résolvent et lient sans erreur.
+
+---
+
+## 2. Application Android — `BioSenseMothersApp/`
+
+Kotlin, MVVM, Room, Coroutines/Flow, MPAndroidChart, TensorFlow Lite, iText7.
+`minSdk 26`, `compileSdk/targetSdk 34`, AGP 8.2.2, Kotlin 1.9.22.
+
+### Arborescence (package `com.vitasense.biosensemothers`)
+```
+ble/
+  BioSenseReading.kt        miroir Gson du JSON BLE firmware
+  BleConnectionState.kt     sealed class (Disconnected/Scanning/Connecting/Connected/Error)
+  BleService.kt             Service Android : scan, GATT, notify, parsing JSON
+data/
+  Patient.kt / Measurement.kt   entités Room (conformes au brief)
+  PatientDao.kt / MeasurementDao.kt   (ajout nécessaire — non listés dans le brief mais requis par Room)
+  AppDatabase.kt
+  PatientRepository.kt      (ajout — façade suspend/Flow au-dessus des DAO)
+model/
+  MeowsCalculator.kt        MEOWS complet (BPM+SpO2+Temp+FR+TA optionnelle)
+  RiskPredictor.kt          inférence TFLite (7 features normalisées)
+ui/
+  MainActivity.kt           dashboard multi-patientes
+  PatientListViewModel.kt   (ajout — ViewModel MVVM, combine Room Flow par patiente)
+  PatientAdapter.kt, PatientCardUiState.kt, Trend.kt   (ajouts — RecyclerView + tendances ↑/→/↓)
+  AddPatientActivity.kt
+  PatientDetailActivity.kt  (tabs Temps réel / Historique / Saisies manuelles + LineChart 3 axes)
+  ManualInputActivity.kt    (formulaire + validations + recalcul MEOWS avec TA)
+  AlertActivity.kt          (écran plein écran rouge, show-when-locked)
+  MeasurementHistoryAdapter.kt, ManualMeasurementAdapter.kt   (ajouts)
+demo/
+  DemoScenario.kt, DemoScenarioDialog.kt, DemoScenarioRunner.kt   (3 scénarios AFYAFEST)
+export/
+  ReportExporter.kt         PDF iText7 (tableau 24h, graphique, saisies manuelles, synthèse MEOWS)
+res/layout, values, drawable, mipmap-anydpi-v26, xml/   layouts + thème + icône adaptive + FileProvider
+```
+
+### Points clés de logique
+
+- **BLE** : UUID dupliqués côté Kotlin (même valeurs que `config_mothers.h`,
+  pas de code partagé entre les 2 codebases — c'est volontaire, chacune est
+  un projet indépendant). Scan par nom `"BioSense_Mothers"`, timeout 10 s,
+  notify sur la caractéristique Status, parsing JSON via Gson.
+- **MEOWS côté app** : reproduit fidèlement `MeowsCalculator.h`, + score TA
+  systolique (<90 ou ≥160 → +2 ; 90-100 ou 140-159 → +1) appliqué uniquement
+  quand une TA est disponible (saisie manuelle ou brassard BT).
+- **Dashboard** (`MainActivity` + `PatientListViewModel`) : `combine()` sur un
+  flow par patiente (dernières mesures Room) pour recalculer tendances BPM/
+  température sur les 3 dernières mesures (seuils 3 bpm / 0,2 °C). Carte
+  clignote (AlphaAnimation) si risque rouge.
+- **RiskPredictor** : charge `risk_model_mothers.tflite` depuis les assets,
+  normalise 7 features (bpm, bpm_moy5, spo2, temp, fr, hrv, meows) avec les
+  **mêmes bornes** que le script Python d'entraînement, retourne la classe +
+  confiance + disclaimer.
+- **Export PDF** : en-tête VitaSense, tableau des mesures 24h, image du
+  graphique MPAndroidChart, saisies manuelles horodatées, MEOWS moyen +
+  risque dominant + recommandation textuelle automatique, disclaimer.
+- **FileProvider** ajouté (non mentionné dans le brief mais nécessaire pour
+  partager/ouvrir le PDF exporté sur Android moderne).
+
+### Vérification réelle
+✅ **`gradle assembleDebug` compile avec succès** (Gradle 8.9, JDK 17 du JBR
+Android Studio, Android SDK 34 déjà installé sur la machine). APK généré :
+`BioSenseMothersApp/app/build/outputs/apk/debug/app-debug.apk`. Aucune erreur
+Kotlin ; seuls des warnings mineurs corrigés (API BLE dépréciées côté
+Android, opt-in `flatMapLatest`, variable ombrée).
+
+❌ **Non testé** : connexion BLE réelle avec le firmware, run sur téléphone
+physique (émulateur non pertinent pour BLE), test bout-en-bout ESP32 → app.
+Le code compile mais n'a pas été exercé avec du matériel.
+
+---
+
+## 3. IA — `train_model/train_risk_model.py`
+
+Génère 5000 profils synthétiques (bpm, bpm_moy5, spo2, temp, fr, hrv, meows)
+à partir de distributions normales tronquées centrées sur des valeurs
+cliniquement plausibles, avec labels dérivés **exactement** des règles du
+brief :
+- `normal` si MEOWS ≤ 2 et tous les paramètres normaux
+- `à_surveiller` si MEOWS = 3-4 ou un paramètre borderline
+- `alerte` si MEOWS ≥ 5 ou SpO2 < 92 ou BPM > 120 ou T° > 39 ou T° < 36,5
+
+**Écart technique assumé** : `tf.lite.TFLiteConverter` ne sait convertir que
+des modèles TensorFlow/Keras, pas un estimateur scikit-learn. J'ai donc :
+1. entraîné un `DecisionTreeClassifier` (comme demandé littéralement) —
+   accuracy 92,5%, feature importances imprimées, utile comme modèle de
+   référence interprétable pour la soutenance ;
+2. entraîné en complément un petit réseau dense Keras (16→8→3, softmax) sur
+   le **même dataset/labels**, converti en `.tflite` — c'est cet artefact qui
+   est réellement embarqué dans l'app (accuracy validation ≈ 0,79).
+
+### Vérification réelle
+✅ Le script a été **exécuté** (pas seulement écrit) avec le Python/venv
+disponible sur la machine (scikit-learn 1.8.0, TensorFlow 2.21.0). Fichier
+généré : `BioSenseMothersApp/app/src/main/assets/risk_model_mothers.tflite`
+(3 356 octets), déjà présent et chargé par `RiskPredictor.kt`.
+
+---
+
+## 4. Scénarios de démo AFYAFEST
+
+Implémentés dans `demo/DemoScenario.kt` (constantes cliniques d'entrée
+uniquement) + `demo/DemoScenarioRunner.kt` (calcul du score) :
+
+| Scénario | BPM | SpO2 | T° | FR | HRV | TA | MEOWS **calculé** | Risque |
+|---|---|---|---|---|---|---|---|---|
+| 1 — Normale | 82 | 97% | 36,8 | 18 | 35 | — | 0 | Vert |
+| 2 — Pré-éclampsie | 105 | 94% | 37,8 | 22 | 18 | 145/95 | 4 | Orange |
+| 3 — Urgence | 128 | 90% | 39,2 | 28 | 12 | — | 8 | Rouge |
+
+**Correction appliquée** (suite à revue) : `DemoScenario` ne stocke plus de
+`meowsScore`/`risk` codés en dur (les valeurs 1/4/7 du brief divergeaient du
+recalcul strict 0/4/8, risque qu'un juré clinicien recompte et voie l'écart).
+`DemoScenarioRunner.applyToFirstPatient()` appelle désormais
+`MeowsCalculator.compute(bpm, spo2, temp, fr, systolicBp)` avant d'insérer la
+`Measurement` : le score et la couleur affichés à l'écran **sont** le
+résultat de la formule, plus jamais un nombre à part qui pourrait diverger.
+Rebuild vérifié après coup (`gradle assembleDebug` → BUILD SUCCESSFUL).
+
+Bouton "Mode Démo" sur `MainActivity` → dialogue de choix → injecte la
+mesure sur la première patiente (ou crée une "Patiente Démo") → déclenche
+l'écran d'alerte plein écran + son si le risque calculé est rouge.
+
+---
+
+## 5. Ce qui n'a PAS pu être testé dans cet environnement
+
+- Connexion BLE réelle ESP32 ↔ téléphone Android (pas de matériel physique
+  disponible ici).
+- Exécution de l'app sur téléphone réel (BLE ne fonctionne pas en émulateur).
+- Test d'intégration bout-en-bout (étapes 18-19 du brief original).
+- Calibration réelle du pont diviseur batterie (pin/valeurs à ajuster selon
+  le montage physique du TP4056 + LiPo).
+
+## 6. Ce qui a été vérifié par exécution réelle (pas juste écrit)
+
+- `pio run` → firmware compile (succès, tailles RAM/Flash listées ci-dessus).
+- `python train_risk_model.py` → dataset généré, arbre entraîné, `.tflite`
+  produit et sauvegardé dans les assets de l'app.
+- `gradle assembleDebug` → APK Android généré sans erreur.
+
+---
+
+## 7. Fichiers ajoutés au-delà de la liste du brief (et pourquoi)
+
+Le brief listait une structure de fichiers ; certains fichiers supplémentaires
+étaient nécessaires pour que le tout fonctionne réellement (pas juste des
+squelettes) :
+- `PatientDao.kt`, `MeasurementDao.kt` — Room exige des interfaces DAO.
+- `PatientRepository.kt` — façade suspend/Flow utilisée par toutes les UI.
+- `PatientListViewModel.kt`, `PatientCardUiState.kt`, `Trend.kt`,
+  `PatientAdapter.kt` — couche MVVM du dashboard (le brief demandait "MVVM"
+  et des flèches de tendance sans préciser les fichiers).
+- `MeasurementHistoryAdapter.kt`, `ManualMeasurementAdapter.kt` — adapters
+  RecyclerView pour les onglets Historique/Saisies manuelles.
+- `BioSenseReading.kt`, `BleConnectionState.kt` — modèles de données BLE.
+- `res/xml/file_paths.xml` + déclaration `FileProvider` dans le manifeste —
+  nécessaire pour ouvrir/partager le PDF exporté.
+- Icône adaptive (`ic_launcher_foreground.xml` + `mipmap-anydpi-v26/*`) —
+  requise par Android pour qu'un APK s'installe (sinon build échoue).
+- `local.properties` (SDK path, non versionné) et entrées `.gitignore`
+  ajoutées pour `biosense_mothers_firmware/` et `BioSenseMothersApp/`.

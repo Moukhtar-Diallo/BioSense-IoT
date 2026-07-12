@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">BioSense Mothers</string>
+    <string name="disclaimer_educational">Score éducatif — ne remplace pas un avis médical professionnel</string>
+    <string name="risk_green">Surveillance normale</string>
+    <string name="risk_orange">Surveiller de près, référer si aggravation</string>
+    <string name="risk_red">RÉFÉRER IMMÉDIATEMENT à l\'hôpital</string>
+    <string name="btn_measure">Mesurer</string>
+    <string name="btn_view_detail">Voir détail</string>
+    <string name="btn_add_patient">Ajouter une patiente</string>
+    <string name="btn_demo_mode">Mode Démo</string>
+    <string name="btn_export_pdf">Exporter rapport PDF</string>
+    <string name="btn_add_manual_measurement">Ajouter une mesure complémentaire</string>
+    <string name="tab_realtime">Temps réel</string>
+    <string name="tab_history">Historique</string>
+    <string name="tab_manual">Saisies manuelles</string>
+    <string name="gestational_age_format">%1$d semaines de grossesse</string>
+    <string name="last_measure_format">Dernière mesure : %1$s</string>
+</resources>

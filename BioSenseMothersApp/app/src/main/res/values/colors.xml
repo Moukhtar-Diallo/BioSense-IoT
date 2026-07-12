@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="vitasense_primary">#0E6E5C</color>
+    <color name="vitasense_primary_dark">#0A4F42</color>
+    <color name="risk_green">#2E9E4F</color>
+    <color name="risk_green_bg">#E4F7E9</color>
+    <color name="risk_orange">#E8912A</color>
+    <color name="risk_orange_bg">#FDF0DE</color>
+    <color name="risk_red">#D32F2F</color>
+    <color name="risk_red_bg">#FBE1E1</color>
+    <color name="text_primary">#1B1B1B</color>
+    <color name="text_secondary">#6B6B6B</color>
+    <color name="white">#FFFFFF</color>
+</resources>
