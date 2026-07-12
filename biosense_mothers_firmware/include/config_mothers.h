@@ -11,9 +11,10 @@
 #define CHAR_HR_UUID           "00002A37-0000-1000-8000-00805F9B34FB"
 #define CHAR_TEMP_UUID         "00002A1C-0000-1000-8000-00805F9B34FB"
 #define CHAR_STATUS_UUID       "AAAA0001-1234-1234-1234-123456789ABC"
-// JSON : { "bpm":0, "spo2":0, "temp":0.0, "fr":0, "hrv":0, "meows":0, "risk":"green", "battery":0, "finger":false, "sqi":false }
+// JSON : { "bpm":0, "spo2":0, "temp":0.0, "fr":0, "hrv":0, "meows":0, "risk":"green", "battery":0, "finger":false, "sqi":false, "spo2_cal":false }
 // sqi (Signal Quality Index) : false si le doigt est présent mais le signal
 // jugé trop bruité (mouvement) pour que bpm/spo2/fr/hrv soient fiables.
+// spo2_cal : miroir de SPO2_CALIBRATED (cf. section SpO2 plus bas).
 #define BLE_PREFERRED_MTU      247   // >= taille du JSON de statut + marge
 
 // Chiffrement/bonding BLE : DÉSACTIVÉ par défaut. Les constantes vitales
@@ -57,15 +58,17 @@
 #define SPO2_NORMAL_MIN  95    // % (standard grossesse > population générale)
 #define SPO2_ALERT       94    // % → surveiller
 #define SPO2_CRITICAL    90    // % → urgence
-// La formule SpO2 = 110 - 25*R est une approximation empirique générique ;
-// ses coefficients dépendent du capteur/de la peau et n'ont pas été
-// validés contre un oxymètre de référence sur ce prototype (le dataset
-// PhysioNet utilisé pour valider BPM/FR ne fournit qu'un seul canal PPG,
-// pas les deux longueurs d'onde rouge/IR nécessaires). Cet offset permet
-// d'ajuster après une calibration réelle (méthode Bland-Altman contre un
-// oxymètre médical certifié) sans retoucher la formule ; tant qu'il vaut 0,
-// la valeur doit être traitée comme non calibrée (cf. disclaimer app).
-#define SPO2_CALIBRATION_OFFSET 0.0f  // points de %, ajusté après calibration
+// SpO2 = SPO2_CAL_A - SPO2_CAL_B * R. Ces coefficients dépendent du
+// capteur/de la peau et n'ont pas été validés contre un oxymètre de
+// référence sur ce prototype (le dataset PhysioNet utilisé pour valider
+// BPM/FR ne fournit qu'un seul canal PPG, pas les deux longueurs d'onde
+// rouge/IR nécessaires). Ajuster A et B après une calibration réelle
+// (méthode Bland-Altman contre un oxymètre médical certifié), puis passer
+// SPO2_CALIBRATED à true — ce flag est republié dans le JSON BLE
+// ("spo2_cal") pour que l'app affiche honnêtement l'état de calibration.
+#define SPO2_CAL_A       110.0f
+#define SPO2_CAL_B        25.0f
+#define SPO2_CALIBRATED  false
 
 // Température corporelle
 #define TEMP_LOW_CRITICAL  36.5f  // °C hypothermie → possible choc hémorragique

@@ -19,5 +19,6 @@ fun BioSenseReading.toMeasurement(patientId: Int): Measurement = Measurement(
     respiratoryRate = fr,
     hrv = hrv,
     meowsScore = meows,
-    riskLevel = risk
+    riskLevel = risk,
+    spo2Calibrated = spo2Calibrated
 )

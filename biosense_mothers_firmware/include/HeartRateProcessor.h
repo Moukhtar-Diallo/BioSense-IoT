@@ -85,15 +85,15 @@ public:
     return (int)round(60000.0f / avgRrMs);
   }
 
-  // SpO2 = 110 - 25*R, avec R = (AC_rouge/DC_rouge) / (AC_IR/DC_IR)
-  // + SPO2_CALIBRATION_OFFSET (0 par défaut : formule non calibrée, cf.
-  // config_mothers.h et le disclaimer affiché côté app).
+  // SpO2 = SPO2_CAL_A - SPO2_CAL_B*R, avec R = (AC_rouge/DC_rouge) / (AC_IR/DC_IR).
+  // Coefficients non calibrés par défaut (cf. config_mothers.h et le
+  // disclaimer affiché côté app tant que SPO2_CALIBRATED == false).
   int computeSpo2() const {
     PerfusionStats stats = computePerfusionStats();
     if (stats.redDc <= 0 || stats.irDc <= 0 || stats.irAc <= 0) return 0;
 
     float R = (stats.redAc / stats.redDc) / (stats.irAc / stats.irDc);
-    float spo2 = 110.0f - 25.0f * R + SPO2_CALIBRATION_OFFSET;
+    float spo2 = SPO2_CAL_A - SPO2_CAL_B * R;
     if (spo2 > 100.0f) spo2 = 100.0f;
     if (spo2 < 0.0f) spo2 = 0.0f;
     return (int)round(spo2);

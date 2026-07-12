@@ -28,5 +28,10 @@ data class Measurement(
     // true si injectée par le Mode Démo (jamais une vraie mesure capteur/saisie) :
     // permet de la distinguer visuellement et de ne jamais la confondre avec
     // le suivi réel d'une patiente.
-    val isDemo: Boolean = false
+    val isDemo: Boolean = false,
+    // true si le SpO2 de cette mesure vient d'une formule calibrée contre un
+    // oxymètre de référence (cf. SPO2_CALIBRATED côté firmware). false par
+    // défaut tant qu'aucune calibration n'a été faite — ajouté en v2 du
+    // schéma (cf. AppDatabase.MIGRATION_1_2).
+    val spo2Calibrated: Boolean = false
 )

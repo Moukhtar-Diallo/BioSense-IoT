@@ -3,7 +3,7 @@ package com.vitasense.biosensemothers.ble
 import com.google.gson.annotations.SerializedName
 
 // Miroir du JSON publié par BLEManagerMothers.h côté firmware :
-// { "bpm":0, "spo2":0, "temp":0.0, "fr":0, "hrv":0, "meows":0, "risk":"green", "battery":0, "finger":false, "sqi":false }
+// { "bpm":0, "spo2":0, "temp":0.0, "fr":0, "hrv":0, "meows":0, "risk":"green", "battery":0, "finger":false, "sqi":false, "spo2_cal":false }
 data class BioSenseReading(
     @SerializedName("bpm") val bpm: Int = 0,
     @SerializedName("spo2") val spo2: Int = 0,
@@ -18,5 +18,10 @@ data class BioSenseReading(
     // est jugé trop bruité (mouvement) pour que bpm/spo2/fr/hrv soient
     // fiables. Absent sur d'anciennes versions du firmware -> défaut true
     // pour ne pas casser la compatibilité (mais alors non garanti).
-    @SerializedName("sqi") val signalReliable: Boolean = true
+    @SerializedName("sqi") val signalReliable: Boolean = true,
+    // Miroir de SPO2_CALIBRATED côté firmware : false tant que la formule
+    // SpO2 = SPO2_CAL_A - SPO2_CAL_B*R n'a pas été calibrée contre un
+    // oxymètre de référence. Piloté dynamiquement l'affichage du disclaimer
+    // (cf. PatientDetailActivity) plutôt qu'un texte toujours affiché.
+    @SerializedName("spo2_cal") val spo2Calibrated: Boolean = false
 )

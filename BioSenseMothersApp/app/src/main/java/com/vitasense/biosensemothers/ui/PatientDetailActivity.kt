@@ -135,15 +135,21 @@ class PatientDetailActivity : AppCompatActivity() {
     private fun updateRealtimeSection(measurements: List<Measurement>) {
         val latest = measurements.firstOrNull()
         binding.textRealtimeValues.text = if (latest != null) {
-            "BPM: ${latest.bpm}   SpO2: ${latest.spo2}%**   Temp: ${latest.temperature}°C\n" +
+            val spo2Marker = if (latest.spo2Calibrated) "" else "**"
+            val spo2Note = if (latest.spo2Calibrated) {
+                ""
+            } else {
+                "\n** SpO2 non calibrée contre un oxymètre médical de référence " +
+                    "(SPO2_CALIBRATED=false côté firmware) — à traiter comme une " +
+                    "estimation, pas une mesure certifiée."
+            }
+            "BPM: ${latest.bpm}   SpO2: ${latest.spo2}%$spo2Marker   Temp: ${latest.temperature}°C\n" +
                 "FR: ${latest.respiratoryRate}/min*   HRV: ${latest.hrv} ms\n" +
                 "MEOWS: ${latest.meowsScore}   Risque: ${latest.riskLevel.uppercase()}\n" +
                 "* FR estimée par PPG : précision non validée sur données réelles " +
                 "(corrélation ~0,05 vs vérité terrain, cf. VALIDATION_RESULTS.md). " +
-                "Préférer une saisie manuelle via l'onglet Saisies manuelles.\n" +
-                "** SpO2 : formule non calibrée contre un oxymètre médical de " +
-                "référence (offset de calibration à 0, cf. config_mothers.h) — " +
-                "à traiter comme une estimation, pas une mesure certifiée."
+                "Préférer une saisie manuelle via l'onglet Saisies manuelles." +
+                spo2Note
         } else {
             "Aucune mesure disponible"
         }

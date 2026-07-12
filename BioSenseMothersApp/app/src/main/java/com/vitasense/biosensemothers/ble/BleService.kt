@@ -17,9 +17,14 @@ import android.os.Binder
 import android.os.IBinder
 import android.util.Log
 import com.google.gson.Gson
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import java.util.UUID
 
 // Connexion BLE au dispositif BioSense_Mothers et réception des trames JSON.
@@ -47,10 +52,13 @@ class BleService : Service() {
 
     private val binder = LocalBinder()
     private val gson = Gson()
+    private val serviceJob = Job()
+    private val serviceScope = CoroutineScope(Dispatchers.IO + serviceJob)
 
     private var bluetoothGatt: BluetoothGatt? = null
     private var scanner: BluetoothLeScanner? = null
     private var isScanning = false
+    private var replayJob: Job? = null
 
     private val _connectionState = MutableStateFlow<BleConnectionState>(BleConnectionState.Disconnected)
     val connectionState: StateFlow<BleConnectionState> = _connectionState.asStateFlow()
@@ -63,18 +71,46 @@ class BleService : Service() {
 
     override fun onBind(intent: Intent?): IBinder = binder
 
-    // Rejoue une trame JSON comme si elle venait de la caractéristique
-    // Status BLE, sans connexion réelle. Permet de tester tout le pipeline
-    // (parsing -> Room -> UI -> alerte) sur un téléphone réel sans ESP32 à
-    // disposition — utile pour une répétition avant AFYAFEST. Ne remplace
-    // pas un test avec le vrai matériel, seule l'antenne n'est pas exercée.
-    fun injectReadingForReplay(json: String) {
+    // Point d'entrée unique pour une trame de statut, qu'elle vienne d'une
+    // vraie notification GATT (onCharacteristicChanged) ou d'un rejeu
+    // (injectReadingForReplay / startReplayFromAssets). Garantit que le
+    // parsing est identique dans les deux cas — pas de logique dupliquée
+    // qui pourrait diverger entre le chemin réel et le chemin de test.
+    private fun handleStatusJson(json: String) {
         try {
             val reading = gson.fromJson(json, BioSenseReading::class.java)
             _lastReading.value = reading
         } catch (e: Exception) {
-            Log.e(TAG, "Rejeu JSON invalide: $json", e)
+            Log.e(TAG, "JSON de statut invalide: $json", e)
         }
+    }
+
+    // Rejoue une trame JSON isolée comme si elle venait de la caractéristique
+    // Status BLE, sans connexion réelle. Utile pour tester ponctuellement le
+    // pipeline (parsing -> Room -> UI -> alerte) sur un téléphone sans ESP32.
+    fun injectReadingForReplay(json: String) = handleStatusJson(json)
+
+    // Rejoue une séquence complète depuis un fichier JSONL des assets (un
+    // JSON par ligne, cf. assets/replay_sample.jsonl), à ~1 lecture/seconde
+    // comme le ferait le firmware réel. Permet de répéter une démo (montée
+    // vers le rouge, etc.) sans dispositif ESP32 disponible.
+    fun startReplayFromAssets(fileName: String = "replay_sample.jsonl", intervalMs: Long = 1000L) {
+        replayJob?.cancel()
+        replayJob = serviceScope.launch {
+            assets.open(fileName).bufferedReader().useLines { lines ->
+                lines.forEach { line ->
+                    if (line.isNotBlank()) {
+                        handleStatusJson(line)
+                        delay(intervalMs)
+                    }
+                }
+            }
+        }
+    }
+
+    fun stopReplay() {
+        replayJob?.cancel()
+        replayJob = null
     }
 
     fun startScanAndConnect() {
@@ -163,13 +199,7 @@ class BleService : Service() {
             characteristic: BluetoothGattCharacteristic
         ) {
             if (characteristic.uuid == CHAR_STATUS_UUID) {
-                val json = String(characteristic.value)
-                try {
-                    val reading = gson.fromJson(json, BioSenseReading::class.java)
-                    _lastReading.value = reading
-                } catch (e: Exception) {
-                    Log.e(TAG, "JSON BLE invalide: $json", e)
-                }
+                handleStatusJson(String(characteristic.value))
             }
         }
     }
@@ -191,6 +221,7 @@ class BleService : Service() {
 
     override fun onDestroy() {
         disconnect()
+        serviceJob.cancel()
         super.onDestroy()
     }
 }

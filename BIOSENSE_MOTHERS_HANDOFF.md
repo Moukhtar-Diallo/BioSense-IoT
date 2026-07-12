@@ -408,3 +408,84 @@ d'AFYAFEST.
 **Vérifié réellement après ces 5 changements** : `pio run` (esp32dev,
 flag à 0 et à 1), `pio test -e native` (32/32), `gradle assembleDebug`,
 `gradle testDebugUnitTest` (7/7 tests : 6 replay + 1 parité MEOWS).
+
+---
+
+## 12. Reprise de la section 11 après un brief technique plus détaillé
+
+Un second brief, plus précis que les demandes de la section 11, a permis de
+comparer le code réel à des critères de validation concrets. Trois vrais
+écarts ont été identifiés et corrigés ; deux ont été laissés en roadmap
+assumée (le brief lui-même les classait "priorité moyenne, peuvent passer
+en roadmap si le temps manque").
+
+**Écart 1 corrigé — le "replay" ne prouvait que le parsing, pas tout le
+pipeline.** `BleReplayPipelineTest.kt` (section 11) testait uniquement
+`BioSenseReading` → `Measurement`, pas la décision "stocker / alerter".
+Corrigé :
+- `BleReadingIngestor.kt` (nouveau) encapsule la logique auparavant inline
+  dans `MainActivity.observeBleReadings()` : filtrage (`isUsable()`),
+  callback de stockage, debounce d'alerte (une seule alerte par épisode
+  rouge). `MainActivity` ne fait plus que construire cet objet avec de
+  vrais callbacks (`repository.addMeasurement`, `startActivity(AlertActivity)`).
+- `BlePipelineEndToEndTest.kt` (nouveau, 5 tests) injecte des callbacks
+  **fakes** (de simples listes en mémoire) à la place de Room/AlertActivity
+  et vérifie : une lecture rouge est stockée + déclenche une alerte ;
+  5 lectures rouges consécutives ne déclenchent qu'une alerte (debounce) ;
+  un retour au vert réarme l'alerte pour le prochain épisode rouge ; un
+  signal non fiable n'est ni stocké ni alerté ; deux patientes ont un état
+  de debounce indépendant. Aucun Room réel, aucun émulateur — mais c'est
+  la même logique métier que produirait un vrai Room, testée par inversion
+  de dépendance plutôt que par une base de données réelle (qui aurait
+  nécessité Robolectric ou un appareil, indisponibles ici).
+- `BleService.handleStatusJson()` (nouveau) : point d'entrée unique
+  partagé entre `onCharacteristicChanged` (vrai GATT) et le replay — avant,
+  le parsing JSON était dupliqué entre les deux chemins.
+- `assets/replay_sample.jsonl` (nouveau) + `BleService.startReplayFromAssets()` :
+  rejoue une séquence complète (vert → orange → rouge) à ~1 Hz, pour
+  répéter la démo sur un téléphone réel sans ESP32 disponible.
+
+**Écart 2 corrigé — migration Room absente.** `fallbackToDestructiveMigration()`
+efface toute la base au moindre changement de schéma non prévu. Corrigé :
+`AppDatabase` passe en version 2 avec une vraie `MIGRATION_1_2`
+(`ALTER TABLE measurements ADD COLUMN spo2Calibrated ...`), et ne garde
+qu'un `fallbackToDestructiveMigrationOnDowngrade()` comme filet de
+sécurité pour le seul cas d'une rétrogradation. `isDemo` (section 11)
+faisait déjà partie du schéma dès la version 1 (ajouté avant tout
+déploiement, donc sans besoin réel de migration) — seul `spo2Calibrated`
+(ajouté maintenant) suit le vrai chemin de migration, comme modèle pour
+les futures évolutions de schéma.
+
+**Écart 3 corrigé — calibration SpO2 statique plutôt que dynamique.** La
+section 11 n'avait qu'un offset additif (`SPO2_CALIBRATION_OFFSET`) et un
+texte toujours affiché. Corrigé de bout en bout :
+- Firmware : `SPO2_CAL_A`/`SPO2_CAL_B` (pente **et** ordonnée séparées,
+  `SpO2 = A - B·R`) + `SPO2_CALIBRATED` (false par défaut), republiés dans
+  le JSON BLE (`"spo2_cal"`).
+- App : `BioSenseReading.spo2Calibrated`, propagé jusqu'à
+  `Measurement.spo2Calibrated` (via la migration ci-dessus) et jusqu'à
+  l'écran : le disclaimer SpO2 dans `PatientDetailActivity` ne s'affiche
+  désormais que si `latest.spo2Calibrated == false`, au lieu d'un texte
+  systématique.
+
+**Écarts 4 et 5, laissés en roadmap assumée** (le brief les classait lui-même
+"priorité moyenne, roadmap acceptable si le temps manque") :
+- **SQI par paramètre.** `isSignalReliable()` (section 11) reste un
+  booléen global qui gate toute la mesure. Une version plus fine
+  (`reliab: {bpm, spo2, fr, hrv}` individuels, pour ne rejeter que le
+  paramètre douteux et laisser `MeowsCalculator` recalculer sur les
+  paramètres restants) est documentée comme amélioration future — le
+  choix actuel (tout-ou-rien) est plus prudent par défaut pour une V1 :
+  mieux vaut ne pas afficher de chiffre du tout qu'afficher un chiffre
+  fiable mélangé à un chiffre douteux sans distinction visuelle claire.
+- **Notify chiffré côté BLE.** Vérifié dans le SDK NimBLE-Arduino installé :
+  `NOTIFY_ENC` n'existe pas (seul `READ_ENC` existe côté propriétés GATT) —
+  ce n'était donc pas un vrai écart, juste une inexactitude du brief.
+  Le point "aucune PII sur l'air" était déjà respecté nativement (le JSON
+  n'a jamais transporté de nom/ID patient, uniquement des valeurs
+  physiologiques) ; c'est désormais documenté explicitement plutôt
+  qu'implicite.
+
+**Vérifié réellement après ces 3 corrections** : `pio run` (esp32dev),
+`pio test -e native` (32/32), `gradle assembleDebug`, `gradle testDebugUnitTest`
+(12/12 tests : 5 pipeline bout-en-bout + 6 replay + 1 parité MEOWS).

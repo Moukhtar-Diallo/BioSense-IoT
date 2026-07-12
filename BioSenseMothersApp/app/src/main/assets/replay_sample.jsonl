@@ -1,0 +1,6 @@
+{"bpm":82,"spo2":97,"temp":36.8,"fr":18,"hrv":35,"meows":0,"risk":"green","battery":78,"finger":true,"sqi":true,"spo2_cal":false}
+{"bpm":88,"spo2":96,"temp":36.9,"fr":19,"hrv":32,"meows":0,"risk":"green","battery":78,"finger":true,"sqi":true,"spo2_cal":false}
+{"bpm":105,"spo2":94,"temp":37.8,"fr":22,"hrv":18,"meows":4,"risk":"orange","battery":77,"finger":true,"sqi":true,"spo2_cal":false}
+{"bpm":112,"spo2":93,"temp":38.0,"fr":24,"hrv":15,"meows":4,"risk":"orange","battery":77,"finger":true,"sqi":true,"spo2_cal":false}
+{"bpm":128,"spo2":90,"temp":39.2,"fr":28,"hrv":12,"meows":8,"risk":"red","battery":76,"finger":true,"sqi":true,"spo2_cal":false}
+{"bpm":131,"spo2":89,"temp":39.3,"fr":29,"hrv":11,"meows":8,"risk":"red","battery":76,"finger":true,"sqi":true,"spo2_cal":false}

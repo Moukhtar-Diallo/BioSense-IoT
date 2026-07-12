@@ -71,6 +71,7 @@ public:
     doc["battery"] = batteryPct;
     doc["finger"] = fingerPresent;
     doc["sqi"] = signalReliable;
+    doc["spo2_cal"] = SPO2_CALIBRATED;
 
     char buffer[256];
     size_t len = serializeJson(doc, buffer, sizeof(buffer));

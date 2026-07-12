@@ -18,8 +18,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import android.widget.Toast
 import com.vitasense.biosensemothers.ble.BleConnectionState
+import com.vitasense.biosensemothers.ble.BleReadingIngestor
 import com.vitasense.biosensemothers.ble.BleService
-import com.vitasense.biosensemothers.ble.isUsable
 import com.vitasense.biosensemothers.ble.toMeasurement
 import com.vitasense.biosensemothers.data.PatientRepository
 import com.vitasense.biosensemothers.databinding.ActivityMainBinding
@@ -41,11 +41,21 @@ class MainActivity : AppCompatActivity() {
     private var bleService: BleService? = null
     private var activeMeasurePatient: PatientCardUiState? = null
 
-    // Patientes pour lesquelles une alerte rouge est déjà affichée : évite de
-    // relancer le son + l'écran d'alerte à chaque lecture BLE (1/seconde)
-    // tant que le risque reste rouge. Une nouvelle alerte n'est déclenchée
-    // que sur la transition non-rouge → rouge (nouvel épisode).
-    private val patientsCurrentlyAlerting = mutableSetOf<Int>()
+    // Décision "que faire d'une lecture" (filtrage + stockage + debounce
+    // d'alerte) déléguée à BleReadingIngestor, testée de bout en bout dans
+    // BlePipelineEndToEndTest.kt avec des callbacks fakes.
+    private val ingestor by lazy {
+        BleReadingIngestor(
+            onMeasurement = { patientId, reading -> repository.addMeasurement(reading.toMeasurement(patientId)) },
+            onAlertTriggered = { patientId ->
+                playAlertSound()
+                startActivity(
+                    Intent(this@MainActivity, AlertActivity::class.java)
+                        .putExtra(AlertActivity.EXTRA_PATIENT_ID, patientId)
+                )
+            }
+        )
+    }
 
     private val bleConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, service: IBinder) {
@@ -159,25 +169,7 @@ class MainActivity : AppCompatActivity() {
                 bleService?.lastReading?.collect { nullableReading ->
                     val reading = nullableReading ?: return@collect
                     val patientId = bleService?.activePatientId ?: return@collect
-                    // Pas de doigt, ou signal trop bruité (mouvement, contact
-                    // partiel, cf. sqi côté firmware) : on n'enregistre pas de
-                    // mesure plutôt que de stocker des chiffres douteux comme
-                    // s'ils étaient valides.
-                    if (!reading.isUsable()) return@collect
-
-                    repository.addMeasurement(reading.toMeasurement(patientId))
-
-                    if (reading.risk == RiskLevel.RED.label) {
-                        if (patientsCurrentlyAlerting.add(patientId)) {
-                            playAlertSound()
-                            startActivity(
-                                Intent(this@MainActivity, AlertActivity::class.java)
-                                    .putExtra(AlertActivity.EXTRA_PATIENT_ID, patientId)
-                            )
-                        }
-                    } else {
-                        patientsCurrentlyAlerting.remove(patientId)
-                    }
+                    ingestor.ingest(reading, patientId)
                 }
             }
         }
