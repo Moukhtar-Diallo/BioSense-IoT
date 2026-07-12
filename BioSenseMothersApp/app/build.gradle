@@ -80,3 +80,12 @@ dependencies {
     androidTestImplementation "androidx.test.ext:junit:1.1.5"
     androidTestImplementation "androidx.test.espresso:espresso-core:3.5.1"
 }
+
+// Chemin vers le fichier de vecteurs de test MEOWS partagé avec le firmware
+// (biosense_mothers_firmware/test/test_meows/test_meows.cpp lit le même
+// fichier canonique). Garantit qu'il n'existe qu'une seule source de vérité
+// pour les cas de test, donc pas de divergence possible entre les deux
+// suites de tests elles-mêmes.
+tasks.withType(Test).configureEach {
+    systemProperty "meowsTestVectorsPath", "${rootProject.projectDir}/../meows_test_vectors.csv"
+}

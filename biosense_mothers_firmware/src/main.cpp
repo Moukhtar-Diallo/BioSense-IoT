@@ -151,7 +151,7 @@ void processingTask(void* pvParameters) {
       MeowsResult meows = MeowsCalculator::compute(local.bpm, local.spo2,
                                                      local.tempC, local.fr);
       local.meowsScore = meows.score;
-      local.risk = meows.risk;
+      local.risk = meowsRiskToString(meows.risk);
     } else {
       local.bpm = 0;
       local.spo2 = 0;

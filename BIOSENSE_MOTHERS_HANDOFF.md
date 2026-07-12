@@ -305,3 +305,45 @@ collecte de données réelles pendant un pilote avec consentement) plutôt que
 comme un modèle déjà validé — la circularité dataset synthétique →
 labels dérivés des mêmes seuils MEOWS limite intrinsèquement sa valeur
 ajoutée actuelle.
+
+## 10. Parité MEOWS firmware ↔ app, prouvée par tests partagés
+
+MEOWS est calculé à deux endroits indépendants (`MeowsCalculator.h` en C++
+embarqué, `MeowsCalculator.kt` côté app) : rien ne garantissait qu'ils
+restent identiques — un seuil recopié légèrement différemment (`>` vs `>=`)
+et le boîtier peut afficher "orange" pendant que l'app affiche "rouge",
+devant le jury. Correctif appliqué :
+
+1. **`/meows_test_vectors.csv`** (racine du repo) — 32 vecteurs de test
+   partagés (`bpm,spo2,temp,fr,expected_score,expected_risk`), couvrant
+   tous les seuils limites des 4 paramètres + les 3 scénarios de démo +
+   des cas extrêmes.
+2. **`MeowsCalculator.h` refactorisé** pour retirer sa dépendance à
+   `Arduino::String` (remplacée par un `enum class MeowsRisk` +
+   `meowsRiskToString()`), afin d'être testable nativement sans matériel
+   ni framework Arduino.
+3. **Test C++ natif** (`biosense_mothers_firmware/test/test_meows/test_meows.cpp`,
+   nouvel environnement `[env:native]` dans `platformio.ini`) : lit le CSV
+   via un chemin relatif à `__FILE__` (indépendant du répertoire courant),
+   exécute `MeowsCalculator::compute()` sur les 32 vecteurs.
+   `default_envs = esp32dev` a été ajouté pour que `pio run` sans `-e`
+   continue à ne construire que le firmware (sinon il essaie aussi de
+   compiler `src/main.cpp` pour la plateforme native, qui n'a pas
+   l'écosystème Arduino/ESP32).
+4. **Test JUnit Kotlin** (`MeowsCalculatorParityTest.kt`) : lit le **même**
+   fichier CSV (chemin injecté via `systemProperty` dans `app/build.gradle`,
+   pas de copie dupliquée — une seule source de vérité).
+
+**Vérifié réellement, y compris la fiabilité du test lui-même** :
+`pio test -e native` → 32/32 vecteurs passent côté firmware ;
+`gradle testDebugUnitTest` → passe côté app ; `pio run` (esp32dev) et
+`gradle assembleDebug` compilent toujours après le refactor. Un sabotage
+contrôlé (seuil BPM modifié temporairement côté Kotlin, `>100` → `>105`)
+a bien fait échouer le test JUnit immédiatement, confirmant qu'il détecte
+réellement une divergence et n'est pas un test qui passe toujours par
+construction.
+
+**Toolchain ajoutée à la machine** (nécessaire pour compiler du C++ natif,
+absente au départ) : LLVM/Clang et MinGW-w64 GCC via `winget`, utilisés
+uniquement pour `pio test -e native` — sans impact sur le firmware ESP32
+lui-même (qui continue à utiliser la toolchain Xtensa habituelle).

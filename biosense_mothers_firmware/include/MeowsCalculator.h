@@ -1,16 +1,33 @@
 #pragma once
 
-#include <Arduino.h>
 #include "config_mothers.h"
 
 // Modified Early Obstetric Warning Score (MEOWS)
 // Référence : Singh S. et al., "A validation study of the CEMACH recommended
 // modified early obstetric warning system (MEOWS)", Anaesthesia 2012;
 // seuils alignés OMS / NICE / ACOG.
+//
+// Volontairement sans dépendance Arduino (pas de String) : cette classe est
+// la logique clinique la plus sensible du projet et doit pouvoir être
+// testée nativement (pio test -e native), sans matériel ni framework
+// embarqué, contre les mêmes vecteurs de test que MeowsCalculator.kt côté
+// app (cf. /meows_test_vectors.csv à la racine du repo). C'est ce qui
+// garantit que le boîtier et l'app ne peuvent pas afficher deux scores
+// différents pour les mêmes constantes.
+
+enum class MeowsRisk { GREEN, ORANGE, RED };
+
+inline const char* meowsRiskToString(MeowsRisk risk) {
+  switch (risk) {
+    case MeowsRisk::RED: return "red";
+    case MeowsRisk::ORANGE: return "orange";
+    default: return "green";
+  }
+}
 
 struct MeowsResult {
   int score;
-  String risk;      // "green" | "orange" | "red"
+  MeowsRisk risk;
 };
 
 class MeowsCalculator {
@@ -44,10 +61,10 @@ public:
     return 0;
   }
 
-  static String riskFromScore(int score) {
-    if (score >= 5) return "red";
-    if (score >= 3) return "orange";
-    return "green";
+  static MeowsRisk riskFromScore(int score) {
+    if (score >= 5) return MeowsRisk::RED;
+    if (score >= 3) return MeowsRisk::ORANGE;
+    return MeowsRisk::GREEN;
   }
 
   // Calcul embarqué : BPM + SpO2 + Temp + FR (les 4 paramètres disponibles
